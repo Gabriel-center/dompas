@@ -366,7 +366,7 @@ const online = {}, holds = {};
 let st = fresh();
 function fresh() { return { players: {}, meets: {}, fase: 'chegada', ponto: null, timer: null, draw: null, pulls: {}, revealed: false, reveal: null, trocas: {}, swaps: [], chat: [], pedidos: [], expelled: {} } }
 // versões: suba VER (e version.txt) a cada atualização; suba MIN_VER quando o formato do jogo mudar
-const VER = 12, MIN_VER = 6;
+const VER = 13, MIN_VER = 6;
 const GAME_EV = new Set(['fase', 'ponto', 'timer', 'sorteio', 'puxar', 'soltar', 'trocar', 'revelado', 'chegou', 'status', 'indo', 'reset']);
 function newVersion() { if (sessionStorage.getItem('dp:reloaded') == VER) return; sessionStorage.setItem('dp:reloaded', VER); toast('Nova versão do app, atualizando…'); setTimeout(() => location.reload(), 1200) }
 setInterval(() => fetch('version.txt?' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => { if (+t > VER) newVersion() }).catch(() => {}), 60000);
@@ -732,17 +732,99 @@ setInterval(() => {
 setInterval(() => { if (room) { banner(); renderGrupo() } }, 1000 * 15);
 setInterval(() => { if (st.timer && st.fase === 'compras') banner() }, 1000);
 
+
+/* ================= som do sorteio (tudo sintetizado, sem arquivos) ================= */
+const SFX = (() => {
+  let ac = null, master = null, bus = null, drone = null, nbuf = null, muted = localStorage.getItem('dp:mute') === '1';
+  const init = () => {
+    if (!ac) {
+      const C = window.AudioContext || window.webkitAudioContext; if (!C) return null;
+      ac = new C(); const comp = ac.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 6; comp.connect(ac.destination);
+      master = ac.createGain(); master.gain.value = muted ? 0 : .8; master.connect(comp); bus = master;
+      nbuf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate); const d = nbuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (ac.state === 'suspended') ac.resume(); return ac;
+  };
+  const ok = () => !muted && init() && ac.state !== 'closed';
+  const T = (t = 0) => ac.currentTime + t;
+  // nota com envelope; f2 = glissando até f2
+  function tone(f, { t = 0, a = .005, d = .25, v = .25, type = 'sine', f2 = 0, to = bus } = {}) {
+    if (!ok()) return; const o = ac.createOscillator(), g = ac.createGain(), s0 = T(t);
+    o.type = type; o.frequency.setValueAtTime(f, s0); if (f2) o.frequency.exponentialRampToValueAtTime(f2, s0 + a + d);
+    g.gain.setValueAtTime(.0001, s0); g.gain.exponentialRampToValueAtTime(v, s0 + a); g.gain.exponentialRampToValueAtTime(.0001, s0 + a + d);
+    o.connect(g).connect(to); o.start(s0); o.stop(s0 + a + d + .05);
+  }
+  // ruído filtrado (whoosh, estalo, explosão)
+  function noise({ t = 0, a = .01, d = .3, v = .3, type = 'bandpass', f = 1200, f2 = 0, q = 1, to = bus } = {}) {
+    if (!ok()) return; const n = ac.createBufferSource(), fl = ac.createBiquadFilter(), g = ac.createGain(), s0 = T(t);
+    n.buffer = nbuf; n.loop = true; fl.type = type; fl.Q.value = q; fl.frequency.setValueAtTime(f, s0); if (f2) fl.frequency.exponentialRampToValueAtTime(f2, s0 + a + d);
+    g.gain.setValueAtTime(.0001, s0); g.gain.exponentialRampToValueAtTime(v, s0 + a); g.gain.exponentialRampToValueAtTime(.0001, s0 + a + d);
+    n.connect(fl).connect(g).connect(to); n.start(s0, Math.random()); n.stop(s0 + a + d + .05);
+  }
+  return {
+    unlock: init,
+    get muted() { return muted },
+    setMuted(m) { muted = m; localStorage.setItem('dp:mute', m ? '1' : '0'); if (ac) master.gain.setTargetAtTime(m ? 0 : .8, ac.currentTime, .03); if (m) this.drone(0) },
+    // cada cerimônia toca num "bus" próprio, que dá pra cortar no meio (pular/fechar)
+    scene() { if (!ok()) return; const g = ac.createGain(); g.connect(master); bus = g; return g },
+    cut() { if (!ac || bus === master) return; const g = bus; g.gain.setTargetAtTime(0, ac.currentTime, .05); setTimeout(() => g.disconnect(), 400); bus = master },
+    tick(p = 1) { tone(1400 * p, { d: .035, v: .09, type: 'triangle' }); noise({ d: .02, v: .05, f: 4000 * p, q: 4 }) },
+    pull() { noise({ d: .22, v: .22, f: 500, f2: 3500, q: 1.5 }); tone(520, { t: .12, d: .12, v: .18, type: 'triangle', f2: 900 }) },
+    drop() { noise({ d: .22, v: .18, f: 3000, f2: 500, q: 1.5 }); tone(700, { t: .1, d: .12, v: .14, type: 'triangle', f2: 380 }) },
+    swap() { tone(988, { d: .25, v: .16 }); tone(1319, { t: .09, d: .35, v: .16 }) },
+    // zumbido que sobe conforme a galera segura "Revelar"
+    drone(fr) {
+      if (!fr || !ok()) { if (drone) { const dr = drone; drone = null; dr.g.gain.setTargetAtTime(0, ac.currentTime, .15); setTimeout(() => dr.o.forEach(o => o.stop()), 800) } return }
+      if (!drone) { const g = ac.createGain(), fl = ac.createBiquadFilter(); g.gain.value = 0; fl.type = 'lowpass'; fl.Q.value = 6; fl.connect(g).connect(master);
+        const o = [0, 7, -5].map(dt => { const x = ac.createOscillator(); x.type = 'sawtooth'; x.detune.value = dt; x.connect(fl); x.start(); return x }); drone = { g, fl, o } }
+      const t = ac.currentTime; drone.g.gain.setTargetAtTime(.025 + fr * .07, t, .2); drone.fl.frequency.setTargetAtTime(250 + fr * fr * 2600, t, .2);
+      drone.o.forEach((x, i) => x.frequency.setTargetAtTime((55 + fr * 55) * [1, 1.5, 2][i], t, .3));
+    },
+    // cerimônia
+    flyIn() { noise({ d: .5, v: .3, f: 300, f2: 4000, q: 1.2 }) },
+    riser(dur) { if (!ok()) return; const o = ac.createOscillator(), o2 = ac.createOscillator(), fl = ac.createBiquadFilter(), g = ac.createGain(), s0 = T();
+      o.type = o2.type = 'sawtooth'; o2.detune.value = 12; fl.type = 'lowpass'; fl.Q.value = 8;
+      o.frequency.setValueAtTime(90, s0); o.frequency.exponentialRampToValueAtTime(720, s0 + dur); o2.frequency.setValueAtTime(90, s0); o2.frequency.exponentialRampToValueAtTime(722, s0 + dur);
+      fl.frequency.setValueAtTime(300, s0); fl.frequency.exponentialRampToValueAtTime(7000, s0 + dur);
+      g.gain.setValueAtTime(.0001, s0); g.gain.exponentialRampToValueAtTime(.12, s0 + dur * .9); g.gain.linearRampToValueAtTime(0, s0 + dur + .05);
+      o.connect(fl); o2.connect(fl); fl.connect(g).connect(bus); o.start(s0); o2.start(s0); o.stop(s0 + dur + .1); o2.stop(s0 + dur + .1);
+      noise({ a: dur * .95, d: .05, v: .12, type: 'highpass', f: 800, f2: 9000 });
+    },
+    spinTicks(from, to) { // cliques acelerando, como uma roleta
+      let t = from, k = 0; while (t < to) { const p = 1 + (t - from) / (to - from) * .8; tone(1500 * p, { t, d: .03, v: .07, type: 'triangle' }); noise({ t, d: .018, v: .04, f: 5000, q: 3 }); t += .3 * Math.pow(.88, k++) + .035 }
+    },
+    sparkle() { for (let i = 0; i < 2; i++) tone(2200 + Math.random() * 2600, { t: Math.random() * .1, d: .12, v: .035 }) },
+    evo(k, alt) { // notas alternadas subindo, clima de evolução
+      const f = 330 * Math.pow(2, k / 14) * (alt ? 1.5 : 1); tone(f, { d: .14, v: .1, type: 'square' }); tone(f * 2, { d: .1, v: .04 });
+    },
+    boom() { tone(140, { a: .005, d: 1.1, v: .7, f2: 38 }); noise({ a: .005, d: 1.4, v: .5, type: 'lowpass', f: 2500, f2: 120 }); noise({ a: .005, d: 1.8, v: .14, type: 'highpass', f: 6000, q: .5 }) },
+    fanfare() {
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => { tone(f, { t: .12 + i * .1, d: .35, v: .16, type: 'triangle' }); tone(f, { t: .12 + i * .1, d: .25, v: .05, type: 'square' }) });
+      [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach(f => { tone(f, { t: .55, a: .03, d: 1.9, v: .09, type: 'triangle' }); tone(f * 1.003, { t: .55, a: .03, d: 1.9, v: .05 }) });
+      for (let i = 0; i < 14; i++) tone(2600 + Math.random() * 3000, { t: .6 + Math.random() * 1.6, d: .18, v: .04 });
+    },
+    pops(n = 10, span = 1.2) { for (let i = 0; i < n; i++) noise({ t: Math.random() * span, a: .002, d: .05, v: .18, f: 1500 + Math.random() * 2500, q: 2 }) }
+  };
+})();
+// desbloqueia o áudio no primeiro toque na tela do sorteio (exigência dos celulares)
+$('#draw').addEventListener('pointerdown', () => SFX.unlock(), true);
+const muteBtn = $('#drawMute'), muteIcon = () => { muteBtn.textContent = SFX.muted ? '🔇' : '🔊'; muteBtn.setAttribute('aria-label', SFX.muted ? 'Ligar som' : 'Desligar som') };
+muteIcon(); muteBtn.onclick = e => { e.stopPropagation(); SFX.setMuted(!SFX.muted); muteIcon(); if (!SFX.muted) SFX.swap() };
+
 /* ================= sorteio: cards girando ================= */
 let drawOpen = false, holding = false, holdTimer = 0;
 function openDraw() { drawOpen = true; $('#draw').hidden = false; drawUpdate(true); if (!spinRaf) { spinLast = 0; spinRaf = requestAnimationFrame(spinLoop) } }
-$('#drawClose').onclick = () => { drawOpen = false; $('#draw').hidden = true; setHold(false); rvStop() };
+$('#drawClose').onclick = () => { drawOpen = false; $('#draw').hidden = true; setHold(false); rvStop(); SFX.drone(0) };
 // a roda gira sozinha e acelera conforme a galera segura "Revelar"; os números ficam sempre de pé
 let spinTh = 0, spinV = 1, spinLast = 0, spinRaf = 0, holdFrac = 0;
 function spinLoop(now) {
-  if (!drawOpen) { spinRaf = 0; return }
+  if (!drawOpen) { spinRaf = 0; SFX.drone(0); return }
   const dt = Math.min(100, now - (spinLast || now)); spinLast = now;
   const want = st.revealed ? .25 : 1 + holdFrac * holdFrac * 9; spinV += (want - spinV) * .025;
-  spinTh = (spinTh + dt / 18000 * 2 * Math.PI * spinV) % (2 * Math.PI);
+  const prev = spinTh; spinTh = (spinTh + dt / 18000 * 2 * Math.PI * spinV) % (2 * Math.PI);
+  // clique de roleta a cada card que passa, só quando alguém está segurando
+  const n = st.draw?.ids.length || 1, slot = 2 * Math.PI / n; if (holdFrac > 0 && Math.floor(spinTh / slot) !== Math.floor(prev / slot)) SFX.tick(1 + holdFrac * .5);
+  if (now - (spinLoop.dr || 0) > 250) { spinLoop.dr = now; SFX.drone(holdFrac) }
   $('#ring').style.setProperty('--th', spinTh + 'rad'); $('#draw').style.setProperty('--hf', holdFrac.toFixed(2));
   spinRaf = requestAnimationFrame(spinLoop);
 }
@@ -771,7 +853,7 @@ async function drawUpdate(force) {
     return `<button class="hd${eu ? ' eu' : ''}${ele ? ' ele' : ''}" data-h="${esc(id)}"${me || !mine ? ' disabled' : ''}>${avatar(p)}<small>${esc(me ? 'você' : p.nick || '?')}<span class="n">${st.pulls[id] + 1}</span>${ele ? '<br>quer trocar!' : eu ? '<br>pedido…' : ''}</small></button>` }).join('');
   $('#holders').hidden = st.revealed || !hs.length;
   if (!st.revealed && all && holdingN === n && isAdmin()) doReveal();
-  const sw = (st.swaps || []).at(-1); if (sw && sw.ts > lastSwap) { lastSwap = sw.ts; if (Date.now() - sw.ts < 10000) toast(`${st.players[sw.a]?.nick} e ${st.players[sw.b]?.nick} trocaram de card!`) }
+  const sw = (st.swaps || []).at(-1); if (sw && sw.ts > lastSwap) { lastSwap = sw.ts; if (Date.now() - sw.ts < 10000) { toast(`${st.players[sw.a]?.nick} e ${st.players[sw.b]?.nick} trocaram de card!`); SFX.swap() } }
   if (st.revealed && mine) {
     const t = st.players[await myTarget()];
     $('#mineB').innerHTML = t ? `${avatar(t)}<b>${esc(t.nick)}</b><small>seu amigo secreto</small>` : '<b>?</b><small>não consegui abrir seu card neste celular</small>';
@@ -800,9 +882,9 @@ const pegar = (i, animate = true) => {
     mineEl.style.visibility = c.style.visibility = 'hidden';
     setTimeout(() => { mineEl.style.visibility = c.style.visibility = '' }, 700);
   }
-  send('puxar', { seq: st.draw.seq, card: i });
+  SFX.pull(); send('puxar', { seq: st.draw.seq, card: i });
 };
-const soltar = () => canPlay() && st.pulls[actor] != null && send('soltar', { seq: st.draw.seq });
+const soltar = () => canPlay() && st.pulls[actor] != null && (SFX.drop(), send('soltar', { seq: st.draw.seq }));
 $('#holders').onclick = e => { const b = e.target.closest('[data-h]'); if (!b || b.disabled || !canPlay()) return; const id = b.dataset.h; send('trocar', { seq: st.draw.seq, com: st.trocas?.[actor] === id ? null : id }) };
 // arrastar: card do círculo → embaixo = pegar (troca o seu se já tiver); seu card → círculo = devolver
 function dragCard(src, x0, y0, onDrop) {
@@ -866,13 +948,13 @@ function fxLayer(cv) {
   };
 }
 let rvBusy = false, rvTok = 0;
-function rvStop() { rvTok++; rvBusy = false; $('#rv')?.remove() }
+function rvStop() { rvTok++; rvBusy = false; $('#rv')?.remove(); SFX.cut() }
 async function ceremony(t, num) {
-  rvStop(); rvBusy = true; const tok = rvTok, key = rvKey();
+  rvStop(); rvBusy = true; const tok = rvTok, key = rvKey(); SFX.scene();
   const cor = colorOf(t), cs = [cor, '#ffffff', '#ffd23f', '#e0157a', '#8a3ffc', '#3ddc97', '#3fa9ff'];
   const rv = document.createElement('div'); rv.id = 'rv'; rv.style.setProperty('--c', cor);
   rv.innerHTML = `<div class="rays"></div><div class="halo"></div><canvas></canvas>
-    <div class="stage"><div class="rcard">${num}</div><div class="rp">${avatar(t)}</div></div><div class="flash"></div>
+    <div class="stage"><div class="rcard"><div class="fc">${num}</div><div class="bk">?</div></div><div class="rp">${avatar(t)}</div></div><div class="flash"></div>
     <div class="rtxt"><small>Seu amigo secreto é</small><b>${esc(t.nick)}</b></div>
     <div class="rbtn row"><button class="btn sec" data-r="again">Ver de novo</button><button class="btn" data-r="ok">Fechar</button></div>
     <button class="rskip">pular ›</button>`;
@@ -889,34 +971,34 @@ async function ceremony(t, num) {
     rv.classList.remove('evo', 'alt'); rv.classList.add('on', 'shown', 'end'); flash.style.opacity = 0; halo.style.opacity = '';
     $('#mine').classList.add('flip');
   };
-  q('.rskip').onclick = () => { skip = true; finish(); const [x, y] = ctr(); fx.burst(x, y, 120, cs) };
+  q('.rskip').onclick = () => { skip = true; SFX.cut(); SFX.scene(); finish(); const [x, y] = ctr(); fx.burst(x, y, 120, cs); SFX.boom(); SFX.fanfare(); SFX.pops(8, .8) };
   q('[data-r=ok]').onclick = () => { fx.stop(); rvStop() };
   q('[data-r=again]').onclick = () => { fx.stop(); ceremony(t, num) };
   try {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) throw 0;
     // 1) o card vai pro centro e começa a girar, cada vez mais rápido, com faíscas sendo sugadas
-    await w(40); rv.classList.add('on'); buzz(30);
+    await w(40); rv.classList.add('on'); buzz(30); SFX.drone(0); SFX.flyIn(); SFX.riser(5.9); SFX.spinTicks(.5, 3);
     card.animate([{ transform: 'translateY(60vh) scale(.4) rotateY(0)' }, { transform: 'translateY(0) scale(.9) rotateY(180deg)', offset: .25 }, { transform: 'scale(1.15) rotateY(2520deg)' }], { duration: 3000, easing: 'cubic-bezier(.45,0,.85,.55)', fill: 'forwards' });
     halo.animate([{ opacity: 0, transform: 'scale(.2)' }, { opacity: .85, transform: 'scale(1.35)' }], { duration: 3000, easing: 'ease-in', fill: 'forwards' });
-    for (let i = 0; i < 25; i++) { const [x, y] = ctr(); fx.spark(x, y, 4 + (i >> 2), cs); if (i % 5 === 4) buzz(15 + i); await w(120) }
+    for (let i = 0; i < 25; i++) { const [x, y] = ctr(); fx.spark(x, y, 4 + (i >> 2), cs); if (i % 3 === 0) SFX.sparkle(); if (i % 5 === 4) buzz(15 + i); await w(120) }
     // 2) evolução: vira silhueta brilhante e pisca entre card e pessoa, acelerando
     rv.classList.add('evo'); buzz(60);
     stage.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.25)' }], { duration: 3000, easing: 'ease-in', fill: 'forwards' });
-    let alt = false;
+    let alt = false, k = 0;
     for (const ms of [480, 420, 360, 300, 250, 210, 180, 150, 125, 105, 90, 75, 65, 55, 50, 45, 40, 40, 40, 40]) {
-      alt = !alt; rv.classList.toggle('alt', alt); const [x, y] = ctr(); fx.spark(x, y, 5, cs); await w(ms);
+      alt = !alt; rv.classList.toggle('alt', alt); SFX.evo(k++, alt); const [x, y] = ctr(); fx.spark(x, y, 5, cs); await w(ms);
     }
     // 3) clarão branco… e a pessoa aparece
-    flash.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, fill: 'forwards' }); buzz(120);
+    flash.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, fill: 'forwards' }); buzz(120); SFX.boom();
     await w(260);
     stage.getAnimations().forEach(a => a.cancel()); rv.classList.remove('evo', 'alt'); rv.classList.add('shown'); halo.getAnimations().forEach(a => a.cancel());
     flash.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 1100, easing: 'ease-out', fill: 'forwards' });
     pers.animate([{ transform: 'scale(1.9)' }, { transform: 'scale(.9)', offset: .55 }, { transform: 'scale(1.05)', offset: .8 }, { transform: 'scale(1)' }], { duration: 1000, easing: 'ease-out' });
-    const [x, y] = ctr(), r = rv.getBoundingClientRect(); fx.burst(x, y, 180, cs, 1.15); buzz([80, 60, 80, 60, 220]);
-    await w(280); fx.cannon(0, r.height, 1, 90, cs); fx.cannon(r.width, r.height, -1, 90, cs);
+    const [x, y] = ctr(), r = rv.getBoundingClientRect(); fx.burst(x, y, 180, cs, 1.15); buzz([80, 60, 80, 60, 220]); SFX.fanfare(); SFX.pops(12, 1);
+    await w(280); SFX.pops(10, .5); fx.cannon(0, r.height, 1, 90, cs); fx.cannon(r.width, r.height, -1, 90, cs);
     await w(500); fx.rain(140, cs);
     await w(900); finish();
-  } catch { const was = ended; finish(); if (!was && alive()) { const [x, y] = ctr(); fx.burst(x, y, 140, cs); fx.rain(80, cs) } }
+  } catch { const was = ended; finish(); if (!was && alive()) { const [x, y] = ctr(); fx.burst(x, y, 140, cs); fx.rain(80, cs); if (!skip) { SFX.fanfare(); SFX.pops(8, .8) } } }
 }
 
 /* ================= admin (?adm) ================= */

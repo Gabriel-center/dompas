@@ -148,8 +148,9 @@ h3{font-size:13px;font-weight:400;color:var(--mute);text-transform:uppercase;let
 #hold{transition:box-shadow .4s}#hold:not(.down){box-shadow:0 0 calc(var(--hf,0) * 40px) calc(var(--hf,0) * 10px) #e0157a99}
 .hd .n{display:inline-block;background:#fff;color:#1b1d21;border-radius:6px;padding:0 5px;font-weight:800;margin-left:3px}
 #hold small{display:block;font:600 12px var(--font);opacity:.85}
-#drawMsg{position:absolute;top:max(18px,env(safe-area-inset-top));left:16px;right:16px;text-align:center;font:700 18px var(--font)}
+#drawMsg{position:absolute;top:max(18px,env(safe-area-inset-top));left:58px;right:58px;text-align:center;font:700 18px var(--font)}
 #drawClose{position:absolute;right:12px;top:max(10px,env(safe-area-inset-top));color:#fff}
+#drawMute{position:absolute;left:12px;top:max(10px,env(safe-area-inset-top));z-index:7;width:40px;height:40px;border-radius:50%;border:0;background:#ffffff1f;font-size:18px;cursor:pointer;display:grid;place-items:center}
 .toast{position:fixed;left:50%;top:max(14px,env(safe-area-inset-top));transform:translateX(-50%);z-index:30;background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);color:var(--ink);padding:12px 18px;border-radius:16px;font-weight:600;font-size:15px;box-shadow:0 10px 30px #0003;max-width:92vw;display:flex;gap:10px;align-items:center}
 .grab{display:none;width:100%;height:24px;border:0;background:none;cursor:pointer;padding:0;flex:none}
 .grab::before{content:"";display:block;width:36px;height:5px;border-radius:3px;background:var(--mute);opacity:.5;margin:8px auto 0}
@@ -186,7 +187,9 @@ h3{font-size:13px;font-weight:400;color:var(--mute);text-transform:uppercase;let
 #rv.shown .halo{animation:breathe 2.4s ease-in-out infinite}
 @keyframes breathe{0%,100%{transform:scale(1.3);opacity:.75}50%{transform:scale(1.55);opacity:1}}
 #rv .stage{position:absolute;left:50%;top:42%;width:0;height:0;perspective:1000px;z-index:2}
-#rv .rcard{position:absolute;width:160px;height:224px;left:-80px;top:-112px;border-radius:16px;border:5px solid #fff;background:linear-gradient(135deg,var(--acc),#8a3ffc);display:grid;place-items:center;font:800 84px var(--font);color:#fff;text-shadow:0 4px 14px #0007;box-shadow:0 0 40px var(--c),0 0 100px #fff4}
+#rv .rcard{position:absolute;width:160px;height:224px;left:-80px;top:-112px;transform-style:preserve-3d}
+#rv .rcard>div{position:absolute;inset:0;border-radius:16px;border:5px solid #fff;background:linear-gradient(135deg,var(--acc),#8a3ffc);display:grid;place-items:center;font:800 84px var(--font);color:#fff;text-shadow:0 4px 14px #0007;box-shadow:0 0 40px var(--c),0 0 100px #fff4;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+#rv .rcard .bk{transform:rotateY(180deg);background:linear-gradient(135deg,#8a3ffc,var(--acc));font-size:110px}
 #rv .rp{position:absolute;width:200px;height:200px;left:-100px;top:-100px;opacity:0}
 #rv .rp .av{width:100%;height:100%;font:800 88px var(--font);border:6px solid #fff;box-shadow:0 0 50px var(--c),0 0 120px var(--c);color:#fff;background:var(--c)}
 #rv.evo .rcard,#rv.evo .rp{filter:brightness(0) invert(1) drop-shadow(0 0 16px #fff) drop-shadow(0 0 40px var(--c))}
@@ -249,8 +252,8 @@ h3{font-size:13px;font-weight:400;color:var(--mute);text-transform:uppercase;let
 </aside>
 <div id="chatWin" hidden><div class="ch"><button class="x" id="chatClose" aria-label="Fechar chat">‹</button><span class="gav">👥</span><div class="grow"><h2>Galera do rolê</h2><small id="chatSub">toque em ‹ pra voltar ao mapa</small></div></div><ul id="clist"></ul><form id="cform"><input id="cin" maxlength="500" placeholder="Mensagem… (@nome ou @all chama alguém)" autocomplete="off" enterkeyhint="send"><button class="send" aria-label="Enviar"><svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg></button></form></div>
 <div id="modal" hidden><div class="m" id="mbody"></div></div>
-<div id="draw" hidden><div id="drawMsg"></div><div id="holders" hidden></div><button class="x" id="drawClose" aria-label="Fechar sorteio">×</button>
+<div id="draw" hidden><div id="drawMsg"></div><div id="holders" hidden></div><button class="x" id="drawClose" aria-label="Fechar sorteio">×</button><button id="drawMute" aria-label="Desligar som">🔊</button>
  <div id="wheel"><div id="ring"></div><button id="hold">Revelar<small>segure</small></button></div>
  <div id="mine" hidden><div class="in"><div class="f">?</div><div class="b" id="mineB"></div></div></div></div>
-<script type="module" src="app.js?v=12"></script>
+<script type="module" src="app.js?v=13"></script>
 </body></html>
