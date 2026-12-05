@@ -2,11 +2,11 @@
 <html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
 <meta name="theme-color" content="#e0157a"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>Rolê no Dom Pedro</title>
+<script>try{var s=localStorage.getItem("dp:scheme")||"dark";document.documentElement.dataset.scheme=s;document.documentElement.style.colorScheme=s==="auto"?"light dark":s}catch(e){}</script><title>Rolê no Dom Pedro</title>
 <style>
-:root{color-scheme:light dark;--font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,system-ui,sans-serif;--bg:light-dark(#f2f2f7,#000);--panel:light-dark(#fff,#1c1c1e);--glass:light-dark(rgba(255,255,255,.78),rgba(30,30,32,.72));--fill:light-dark(rgba(118,118,128,.12),rgba(118,118,128,.24));--ink:light-dark(#000,#fff);--mute:light-dark(rgba(60,60,67,.6),rgba(235,235,245,.6));--line:light-dark(rgba(60,60,67,.18),rgba(84,84,88,.6));--acc:#e0157a;--acc2:light-dark(#fde4f0,#4a1730);--ok:#34c759;--warn:#ff9500;--red:#ff3b30;--sh:45vh;--blur:saturate(180%) blur(20px)}
+:root{color-scheme:light dark;--font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,system-ui,sans-serif;--bg:light-dark(#e5e5ea,#000);--panel:light-dark(#fff,#2c2c2e);--glass:light-dark(rgba(255,255,255,.95),rgba(28,28,30,.94));--fill:light-dark(rgba(118,118,128,.2),rgba(118,118,128,.36));--ink:light-dark(#000,#fff);--mute:light-dark(#4a4a52,#c7c7cc);--line:light-dark(#c6c6c8,#48484a);--acc:#e0157a;--acc2:light-dark(#fde4f0,#4a1730);--ok:#34c759;--warn:#ff9500;--red:#ff3b30;--sh:45vh;--blur:saturate(180%) blur(20px)}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
-html,body{height:100%}[hidden]{display:none!important}
+html,body{height:100%}html[data-scheme=light]{color-scheme:light}html[data-scheme=dark]{color-scheme:dark}[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.4 var(--font);letter-spacing:-.01em;overflow:hidden;display:grid;grid-template-columns:minmax(0,1fr) 380px;-webkit-font-smoothing:antialiased}
 h1,h2,h3{font-family:var(--font);margin:0;line-height:1.15;letter-spacing:-.02em}
 button{font-family:inherit;-webkit-user-select:none;user-select:none}
@@ -39,7 +39,16 @@ button{font-family:inherit;-webkit-user-select:none;user-select:none}
 #zoom .chip{width:44px;padding:0;display:grid;place-items:center;font-size:20px;position:relative}
 .chip.on{background:var(--acc);color:#fff}
 #north span{display:block;color:var(--red);font-weight:800}
-#chatBtn .badge{position:absolute;top:-4px;right:-4px;min-width:20px;height:20px;border-radius:10px;padding:0 5px;font:700 12px/20px var(--font);background:var(--red);color:#fff}
+#chatBtn .chip,.ban,#card,#floors,#meBtn,.toast{border:1px solid var(--line)}
+#floors .chip{border:0}
+.list{border:1px solid var(--line)}
+#crop{position:relative;width:min(260px,70vw);aspect-ratio:1;margin:6px auto 0;border-radius:50%;overflow:hidden;touch-action:none;cursor:grab;background:#000;box-shadow:0 0 0 3px var(--acc)}
+#crop img{position:absolute;left:0;top:0;max-width:none;transform-origin:0 0;pointer-events:none;user-select:none;-webkit-user-drag:none}
+#cropZ{min-height:28px;padding:0;background:none;accent-color:var(--acc);margin-top:10px}
+.seg{display:flex;padding:2px;border-radius:9px;background:var(--fill)}
+.seg button{flex:1;border:0;background:none;color:var(--ink);font:500 14px var(--font);padding:7px 4px;border-radius:7px;cursor:pointer}
+.seg button.on{background:var(--panel);font-weight:600;box-shadow:0 1px 3px #0003}
+.badge{position:absolute;top:-4px;right:-4px;min-width:20px;height:20px;border-radius:10px;padding:0 5px;font:700 12px/20px var(--font);background:var(--red);color:#fff}
 #chatBtn.ping{animation:ping 0.8s ease-in-out infinite alternate}
 @keyframes ping{from{box-shadow:0 0 0 0 #ff3b3099}to{box-shadow:0 0 0 10px #ff3b3000;background:#ffd6d3}}
 #card{position:absolute;left:12px;right:12px;bottom:12px;max-width:460px;margin:auto;background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border-radius:20px;padding:16px 18px;box-shadow:0 10px 40px #0003;z-index:3}
@@ -130,7 +139,11 @@ h3{font-size:13px;font-weight:400;color:var(--mute);text-transform:uppercase;let
  #card{bottom:calc(var(--sh) + 12px);right:66px;left:10px}
  #hint{bottom:calc(var(--sh) + 14px)}
 }
-#clist{list-style:none;margin:0;padding:6px 0;max-height:calc(var(--sh,60vh) - 190px);min-height:120px;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
+#chatWin{position:fixed;inset:0;z-index:18;background:var(--bg);display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+#chatWin .ch{display:flex;align-items:center;gap:4px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--glass)}
+#chatWin .ch .x{font-size:34px;line-height:1;color:var(--acc)}
+#chatWin #cform{padding:8px 12px;border-top:1px solid var(--line);background:var(--glass)}
+#clist{list-style:none;margin:0;padding:12px;flex:1;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:8px}
 #clist li{display:flex;gap:8px;align-items:flex-end;max-width:85%}#clist li.me{align-self:flex-end}
 #clist li div{background:var(--panel);color:var(--ink);border-radius:18px;padding:7px 12px}#clist li.me div{background:var(--acc);color:#fff}
 #clist small{display:block;font-size:11px;opacity:.7}#clist p{margin:2px 0 0;word-break:break-word}#clist .av{width:28px;height:28px;flex:none}
@@ -153,6 +166,15 @@ h3{font-size:13px;font-weight:400;color:var(--mute);text-transform:uppercase;let
 #radial .ro.on{background:var(--acc);color:#fff;transform:translate(-50%,-50%) scale(1.15)}
 #radial .rc{position:absolute;left:-14px;top:-14px;width:28px;height:28px;border-radius:50%;background:#fff;border:3px solid var(--acc)}
 #radial small{position:absolute;left:0;top:112px;transform:translateX(-50%);white-space:nowrap;background:#000a;color:#fff;padding:3px 8px;border-radius:8px;font-size:12px}
+.chip,.ban,#card,#floors,#meBtn,.toast{border:1px solid var(--line)}
+#floors .chip{border:0}
+.list{border:1px solid var(--line)}
+#crop{position:relative;width:min(260px,70vw);aspect-ratio:1;margin:6px auto 0;border-radius:50%;overflow:hidden;touch-action:none;cursor:grab;background:#000;box-shadow:0 0 0 3px var(--acc)}
+#crop img{position:absolute;left:0;top:0;max-width:none;transform-origin:0 0;pointer-events:none;user-select:none;-webkit-user-drag:none}
+#cropZ{min-height:28px;padding:0;background:none;accent-color:var(--acc);margin-top:10px}
+.seg{display:flex;padding:2px;border-radius:9px;background:var(--fill)}
+.seg button{flex:1;border:0;background:none;color:var(--ink);font:500 14px var(--font);padding:7px 4px;border-radius:7px;cursor:pointer}
+.seg button.on{background:var(--panel);font-weight:600;box-shadow:0 1px 3px #0003}
 .badge{background:var(--acc);color:#fff;border-radius:9px;padding:0 6px;font-size:11px}
 @media(prefers-reduced-motion:reduce){#ring{animation:none}.cardx,#mine .in{transition:none}}
 </style></head><body>
@@ -165,7 +187,7 @@ h3{font-size:13px;font-weight:400;color:var(--mute);text-transform:uppercase;let
 <header><div class="grow"><h1>Rolê no Dom Pedro</h1><p><span id="net" title="Conexão com a sala"></span> <span id="status">Carregando…</span></p></div></header>
 <nav id="nav"><button data-t="jogo" class="on">Jogo</button><button data-t="grupo">Grupo</button><button data-t="lojas">Lojas</button><button data-t="admin" hidden>Admin</button></nav>
 <section class="tab on" id="t-jogo"></section>
-<section class="tab" id="t-chat"><ul id="clist"></ul><form id="cform"><input id="cin" maxlength="500" placeholder="Mensagem pra galera…" autocomplete="off" enterkeyhint="send"><button class="btn">Enviar</button></form></section>
+
 <section class="tab" id="t-grupo"><div id="glist"></div>
  <h3>Pontos de encontro</h3><ul class="list" id="elist"></ul>
  <div class="row" style="margin-top:10px"><button class="btn sec" id="newMeet">Novo ponto de encontro</button></div>
@@ -178,9 +200,10 @@ h3{font-size:13px;font-weight:400;color:var(--mute);text-transform:uppercase;let
  <div id="res"></div></section>
 <section class="tab" id="t-admin"></section>
 </aside>
+<div id="chatWin" hidden><div class="ch"><button class="x" id="chatClose" aria-label="Fechar chat">‹</button><h2 class="grow">Chat da galera</h2></div><ul id="clist"></ul><form id="cform"><input id="cin" maxlength="500" placeholder="Mensagem… (@nome ou @all chama alguém)" autocomplete="off" enterkeyhint="send"><button class="btn">Enviar</button></form></div>
 <div id="modal" hidden><div class="m" id="mbody"></div></div>
 <div id="draw" hidden><div id="drawMsg"></div><div id="holders" hidden></div><button class="x" id="drawClose" aria-label="Fechar sorteio">×</button>
  <div id="wheel"><div id="ring"></div><button id="hold">Revelar<small>segure</small></button></div>
  <div id="mine" hidden><div class="in"><div class="f">?</div><div class="b" id="mineB"></div></div></div></div>
-<script type="module" src="app.js?v=9"></script>
+<script type="module" src="app.js?v=10"></script>
 </body></html>

@@ -312,7 +312,7 @@ setSheet(1); addEventListener('resize', () => setSheet(shIdx));
   const end = () => { if (y0 == null) return; y0 = null; sheet.classList.remove('drag'); if (!dragged) { setSheet((shIdx + 1) % 3); return } const s = SNAP(); let bi = 0; s.forEach((v, i) => { if (Math.abs(v - shPx) < Math.abs(s[bi] - shPx)) bi = i }); setSheet(bi) };
   for (const el of [$('#grab'), sheet.querySelector('header')]) { el.addEventListener('pointerdown', e => { el.setPointerCapture(e.pointerId); down(e) }); el.addEventListener('pointermove', move); el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end) }
 }
-function tab(t) { for (const x of document.querySelectorAll('nav button')) x.classList.toggle('on', x.dataset.t === t); for (const x of document.querySelectorAll('.tab')) x.classList.toggle('on', x.id === 't-' + t); if (innerWidth <= 760 && shIdx === 0) setSheet(1); if (t === 'chat' && room) { chatN = -1; renderChat() } }
+function tab(t) { for (const x of document.querySelectorAll('nav button')) x.classList.toggle('on', x.dataset.t === t); for (const x of document.querySelectorAll('.tab')) x.classList.toggle('on', x.id === 't-' + t); if (innerWidth <= 760 && shIdx === 0) setSheet(1);  }
 $('#nav').onclick = e => { const b = e.target.closest('button'); if (b) tab(b.dataset.t) };
 
 /* ================= sala (relays Nostr, conteúdo criptografado) ================= */
@@ -363,7 +363,7 @@ const online = {}, holds = {};
 let st = fresh();
 function fresh() { return { players: {}, meets: {}, fase: 'chegada', ponto: null, timer: null, draw: null, pulls: {}, revealed: false, reveal: null, trocas: {}, swaps: [], chat: [], pedidos: [], expelled: {} } }
 // versões: suba VER (e version.txt) a cada atualização; suba MIN_VER quando o formato do jogo mudar
-const VER = 9, MIN_VER = 6;
+const VER = 10, MIN_VER = 6;
 const GAME_EV = new Set(['fase', 'ponto', 'timer', 'sorteio', 'puxar', 'soltar', 'trocar', 'revelado', 'chegou', 'status', 'indo', 'reset']);
 function newVersion() { if (sessionStorage.getItem('dp:reloaded') == VER) return; sessionStorage.setItem('dp:reloaded', VER); toast('Nova versão do app, atualizando…'); setTimeout(() => location.reload(), 1200) }
 setInterval(() => fetch('version.txt?' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => { if (+t > VER) newVersion() }).catch(() => {}), 60000);
@@ -484,6 +484,9 @@ function colorOf(p) { return okColor(p?.cor) }
 const hsl2hex = (h, s, l) => { s /= 100; l /= 100; const f = n => { const k = (n + h / 30) % 12, c = l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)); return Math.round(c * 255).toString(16).padStart(2, '0') }; return '#' + f(0) + f(8) + f(4) };
 function theme(c) { c = okColor(c); const r = document.documentElement.style; r.setProperty('--acc', c); r.setProperty('--acc2', `light-dark(color-mix(in srgb,${c} 14%,#fff),color-mix(in srgb,${c} 30%,#000))`); document.querySelector('meta[name=theme-color]').content = c }
 function avatar(p, cls = 'av') { const f = okPhoto(p?.foto); return f ? `<img class="${cls}" style="--c:${colorOf(p)}" src="${f}" alt="">` : `<span class="${cls}" style="--c:${colorOf(p)}">${esc((p?.nick || '?')[0].toUpperCase())}</span>` }
+// aparência: 'dark' (padrão), 'light' ou 'auto' (segue o celular); fica só neste aparelho
+function setScheme(v) { v = ['auto', 'light', 'dark'].includes(v) ? v : 'dark'; localStorage.setItem('dp:scheme', v); document.documentElement.style.colorScheme = v === 'auto' ? 'light dark' : v; document.documentElement.dataset.scheme = v }
+setScheme(localStorage.getItem('dp:scheme') || 'dark');
 function modal(html) { $('#mbody').innerHTML = html; $('#modal').hidden = false } function closeModal() { $('#modal').hidden = true }
 async function photoFrom(file) {
   const bm = await createImageBitmap(file), c = document.createElement('canvas'); c.width = c.height = 112; const s = Math.min(bm.width, bm.height);
@@ -494,7 +497,9 @@ function profileModal() {
   let pcor = me.cor && me.cor !== '#888' ? me.cor : COLORS[Math.random() * COLORS.length | 0];
   modal(`<h2>Quem é você?</h2><p class="note" style="margin-top:4px">Seu nome e foto aparecem pra galera e no sorteio.</p>
   <label for="pn">Apelido</label><input id="pn" maxlength="20" value="${esc(me.nick || ls.get(LK('nick'), ''))}" placeholder="Ex.: Bia">
-  <label>Foto</label><div class="row"><span id="photoPrev">${avatar({ foto, nick: me.nick, cor: me.cor })}</span><label class="btn sec" style="margin:0;display:grid;place-items:center;color:var(--ink)">Escolher foto<input id="pf" type="file" accept="image/*" capture="user" hidden></label></div>
+  <label>Foto</label><div class="row" id="photoRow"><span id="photoPrev">${avatar({ foto, nick: me.nick, cor: me.cor })}</span><label class="btn sec" style="margin:0;display:grid;place-items:center">Escolher foto<input id="pf" type="file" accept="image/*" hidden></label></div>
+  <div id="cropBox" hidden><div id="crop"><img id="cropImg" alt=""></div><input type="range" id="cropZ" min="1" max="4" step="0.01" value="1" aria-label="Zoom da foto"><p class="note" style="margin:4px 0 0;text-align:center">Arraste pra posicionar · pince ou use a barra pra dar zoom</p><div class="row" style="margin-top:8px"><button class="btn grow" id="cropOk" type="button">Usar foto</button><button class="btn sec" id="cropNo" type="button">Cancelar</button></div></div>
+  <label>Aparência</label><div class="seg" id="pTheme">${[['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Escuro']].map(([v, t]) => `<button type="button" data-th="${v}" class="${(localStorage.getItem('dp:scheme') || 'dark') === v ? 'on' : ''}">${t}</button>`).join('')}</div>
   <label>Sua cor (tema do app e seu pino no mapa)</label><div id="cwheel" role="slider" aria-label="Roda de cores: toque ou arraste" tabindex="0"><i id="cdot"></i><span id="cmid" style="background:${pcor}"></span></div>
   <div class="row" style="margin-top:18px"><button class="btn grow" id="psave">${me.nick ? 'Salvar' : 'Entrar'}</button>${me.nick ? '<button class="btn sec" id="pclose">Fechar</button>' : ''}</div>
   ${me.nick ? '<div class="row" style="margin-top:22px"><button class="btn sec danger grow" id="pout">Sair da sala</button></div>' : ''}`);
@@ -514,7 +519,37 @@ function profileModal() {
   wh.onpointerdown = e => { wh.setPointerCapture(e.pointerId); at(e); wh.onpointermove = at }; wh.onpointerup = wh.onpointercancel = () => wh.onpointermove = null;
   wh.onkeydown = e => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault(); const b = wh.getBoundingClientRect(); const a = (parseFloat(wh.dataset.a || 0) + (e.key === 'ArrowRight' ? 15 : -15) + 360) % 360; wh.dataset.a = a; setDot(a, 78); pick(hsl2hex(a, 85, 48)) };
   setDot(0, 0);
-  $('#pf').onchange = async e => { const f = e.target.files[0]; if (!f) return; foto = await photoFrom(f); $('#photoPrev').innerHTML = avatar({ foto, nick: $('#pn').value, cor: me.cor }) };
+  $('#pTheme').onclick = e => { const b = e.target.closest('[data-th]'); if (!b) return; setScheme(b.dataset.th); $('#pTheme').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)) };
+  // recorte: arrastar posiciona, pinça/barra dá zoom; sai um quadrado 160x160
+  $('#pf').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    let bm; try { bm = await createImageBitmap(f) } catch { toast('Não consegui abrir essa imagem.'); return }
+    const box = $('#crop'), img = $('#cropImg'), zr = $('#cropZ'), V = () => box.clientWidth;
+    const c0 = document.createElement('canvas'), sc = Math.min(1, 1600 / Math.max(bm.width, bm.height)); c0.width = bm.width * sc; c0.height = bm.height * sc; c0.getContext('2d').drawImage(bm, 0, 0, c0.width, c0.height);
+    img.src = c0.toDataURL('image/jpeg', .9); $('#cropBox').hidden = false; $('#photoRow').hidden = true;
+    const W = c0.width, H = c0.height; let z = 1, ox = 0, oy = 0; zr.value = 1;
+    const base = () => V() / Math.min(W, H); // escala que cobre o quadrado
+    const clamp = () => { const s = base() * z, v = V(); ox = Math.min(0, Math.max(v - W * s, ox)); oy = Math.min(0, Math.max(v - H * s, oy)) };
+    const paint = () => { clamp(); const s = base() * z; img.style.width = W * s + 'px'; img.style.height = H * s + 'px'; img.style.transform = `translate(${ox}px,${oy}px)` };
+    const zoomTo = (nz, cx = V() / 2, cy = V() / 2) => { nz = Math.max(1, Math.min(4, nz)); const k = nz / z; ox = cx - (cx - ox) * k; oy = cy - (cy - oy) * k; z = nz; zr.value = z; paint() };
+    requestAnimationFrame(() => { const s = base(); ox = (V() - W * s) / 2; oy = (V() - H * s) / 2; paint() });
+    zr.oninput = () => zoomTo(+zr.value);
+    const pts = new Map(); let d0 = 0, z0 = 1;
+    box.onpointerdown = ev => { box.setPointerCapture?.(ev.pointerId); pts.set(ev.pointerId, [ev.clientX, ev.clientY]); if (pts.size === 2) { const [a, b] = [...pts.values()]; d0 = Math.hypot(a[0] - b[0], a[1] - b[1]); z0 = z } };
+    box.onpointermove = ev => { const p = pts.get(ev.pointerId); if (!p) return;
+      if (pts.size === 1) { ox += ev.clientX - p[0]; oy += ev.clientY - p[1]; pts.set(ev.pointerId, [ev.clientX, ev.clientY]); paint(); return }
+      pts.set(ev.pointerId, [ev.clientX, ev.clientY]); const [a, b] = [...pts.values()], r = box.getBoundingClientRect(); zoomTo(z0 * Math.hypot(a[0] - b[0], a[1] - b[1]) / d0, (a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top) };
+    box.onpointerup = box.onpointercancel = ev => pts.delete(ev.pointerId);
+    box.onwheel = ev => { ev.preventDefault(); const r = box.getBoundingClientRect(); zoomTo(z * (ev.deltaY < 0 ? 1.1 : 1 / 1.1), ev.clientX - r.left, ev.clientY - r.top) };
+    const done = () => { $('#cropBox').hidden = true; $('#photoRow').hidden = false; box.onpointerdown = box.onpointermove = box.onwheel = null };
+    $('#cropNo').onclick = done;
+    $('#cropOk').onclick = () => {
+      const s = base() * z, out = document.createElement('canvas'); out.width = out.height = 160;
+      out.getContext('2d').drawImage(c0, -ox / s, -oy / s, V() / s, V() / s, 0, 0, 160, 160);
+      let q = .8, url = out.toDataURL('image/jpeg', q); while (url.length >= 30000 && q > .3) url = out.toDataURL('image/jpeg', q -= .1);
+      foto = url; $('#photoPrev').innerHTML = avatar({ foto, nick: $('#pn').value, cor: pcor }); done();
+    };
+  };
   $('#psave').onclick = async () => {
     const nick = $('#pn').value.trim(); if (!nick) { $('#pn').focus(); return }
     ls.set(LK('nick'), nick); ls.set(LK('foto'), foto); const j = await ecdhKeys(myPub);
@@ -589,7 +624,7 @@ async function render() {
 }
 let profAsked = 0, pontoSet = 0, autoDraw = null, chatSeen = +localStorage.getItem('dp:chatSeen') || 0, chatN = -1;
 function renderChat() {
-  const box = $('#clist'), msgs = (st.chat || []).slice(-200), onTab = $('#t-chat').classList.contains('on');
+  const box = $('#clist'), msgs = (st.chat || []).slice(-200), onTab = !$('#chatWin').hidden;
   if (msgs.length !== chatN) {
     const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 60; chatN = msgs.length;
     box.innerHTML = msgs.length ? msgs.map(c => { const p = st.players[c.who] || {}, mine = c.who === actor;
@@ -606,7 +641,10 @@ let lastPing = Date.now();
 const normNick = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, '');
 function mentionsMe(m) { const me = normNick(st.players[actor]?.nick); return /(^|\s)@(all|todos|galera)\b/i.test(m) || (!!me && (m.match(/@[\wÀ-ú]+/g) || []).some(t => normNick(t.slice(1)) === me)) }
 $('#meBtn').onclick = () => { if (room) profileModal() };
-$('#chatBtn').onclick =() => { tab('chat'); if (innerWidth <= 760 && shIdx < 1) setSheet(1); setTimeout(() => $('#cin').focus({ preventScroll: true }), 300) };
+// chat em janela própria, tela cheia
+function chatOpen(on) { $('#chatWin').hidden = !on; if (on) { chatN = -1; renderChat(); const b = $('#clist'); b.scrollTop = b.scrollHeight } else renderChat() }
+$('#chatBtn').onclick = () => chatOpen(true);
+$('#chatClose').onclick = () => chatOpen(false);
 $('#cform').onsubmit = e => { e.preventDefault(); const i = $('#cin'), m = i.value.trim(); if (!m || !room) return; i.value = ''; send('chat', { m }) };
 function renderJogo() {
   const me = st.players[actor] || {}, ids = liveIds(), el = $('#t-jogo'); let h = '';
