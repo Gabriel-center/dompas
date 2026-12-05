@@ -148,6 +148,8 @@ map.addEventListener('pointerup', e => {
 });
 map.addEventListener('pointercancel', lift);
 map.addEventListener('contextmenu', e => e.preventDefault());
+map.addEventListener('selectstart', e => e.preventDefault());
+map.addEventListener('touchstart', e => { if (e.touches.length === 1) getSelection()?.removeAllRanges() }, { passive: true });
 addEventListener('resize', () => D && apply());
 
 // desenho
@@ -345,7 +347,7 @@ const online = {}, holds = {};
 let st = fresh();
 function fresh() { return { players: {}, meets: {}, fase: 'chegada', ponto: null, timer: null, draw: null, pulls: {}, revealed: false, reveal: null, trocas: {}, swaps: [], chat: [], pedidos: [], expelled: {} } }
 // versões: suba VER (e version.txt) a cada atualização; suba MIN_VER quando o formato do jogo mudar
-const VER = 7, MIN_VER = 6;
+const VER = 8, MIN_VER = 6;
 const GAME_EV = new Set(['fase', 'ponto', 'timer', 'sorteio', 'puxar', 'soltar', 'trocar', 'revelado', 'chegou', 'status', 'indo', 'reset']);
 function newVersion() { if (sessionStorage.getItem('dp:reloaded') == VER) return; sessionStorage.setItem('dp:reloaded', VER); toast('Nova versão do app, atualizando…'); setTimeout(() => location.reload(), 1200) }
 setInterval(() => fetch('version.txt?' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => { if (+t > VER) newVersion() }).catch(() => {}), 60000);
