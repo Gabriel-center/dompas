@@ -311,8 +311,8 @@ function netOk(v) { $('#net').classList.toggle('on', v) }
 // envia como o ator atual (você ou um bot, se for admin)
 // as: omitido = ator atual; null = eu mesmo (ações de admin/sistema)
 const asOf = as => as === undefined ? (actor !== myPub ? actor : undefined) : (as || undefined);
-function send(t, d, as) { return publish(KIND, { t, d, as: asOf(as), ts: Date.now() }) }
-function sendEph(t, d, as) { return publish(EPH, { t, d, as: asOf(as), ts: Date.now() }) }
+function send(t, d, as) { return publish(KIND, { t, d, as: asOf(as), ts: Date.now(), v: VER }) }
+function sendEph(t, d, as) { return publish(EPH, { t, d, as: asOf(as), ts: Date.now(), v: VER }) }
 function beat() { if (room) sendEph('on', {}, null) }
 
 /* ================= estado (reconstruído a partir do histórico) ================= */
@@ -320,6 +320,11 @@ const events = new Map(); let loaded = false;
 const online = {}, holds = {};
 let st = fresh();
 function fresh() { return { players: {}, meets: {}, fase: 'chegada', ponto: null, timer: null, draw: null, pulls: {}, revealed: false, reveal: null, trocas: {}, swaps: [], chat: [], pedidos: [], expelled: {} } }
+// versões: suba VER (e version.txt) a cada atualização; suba MIN_VER quando o formato do jogo mudar
+const VER = 6, MIN_VER = 6;
+const GAME_EV = new Set(['fase', 'ponto', 'timer', 'sorteio', 'puxar', 'soltar', 'trocar', 'revelado', 'chegou', 'status', 'indo', 'reset']);
+function newVersion() { if (sessionStorage.getItem('dp:reloaded') == VER) return; sessionStorage.setItem('dp:reloaded', VER); toast('Nova versão do app, atualizando…'); setTimeout(() => location.reload(), 1200) }
+setInterval(() => fetch('version.txt?' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => { if (+t > VER) newVersion() }).catch(() => {}), 60000);
 const ADMIN_ONLY = new Set(['fase', 'ponto', 'timer', 'sorteio', 'expulsar', 'bot', 'reset', 'revelado']);
 async function onEvent(ev) {
   if (events.has(ev.id) || !verifyEvent(ev)) return;
@@ -327,6 +332,9 @@ async function onEvent(ev) {
   if (!m || typeof m.t !== 'string') return;
   const fromAdmin = ev.pubkey === room.admin;
   if ((m.as || ADMIN_ONLY.has(m.t)) && !fromAdmin) return;
+  const v = +m.v || 0;
+  if (v > VER) { newVersion(); return } // alguém já está numa versão mais nova: atualiza
+  if (v < MIN_VER && GAME_EV.has(m.t)) return; // estado de jogo de versões antigas é ignorado
   const who = m.as || ev.pubkey, ts = Math.min(Number(m.ts) || ev.created_at * 1000, Date.now() + 60000);
   if (ev.kind === EPH) {
     if (m.t === 'on') { online[who] = Date.now(); if (fromAdmin) online.__admin = Date.now() }
@@ -337,7 +345,9 @@ async function onEvent(ev) {
   reduce(); scheduleRender();
 }
 function reduce() {
-  const s = fresh(), list = [...events.values()].filter(Boolean).sort((a, b) => a.ts - b.ts || (a.id < b.id ? -1 : 1));
+  // relógios de celulares diferem: ações de um sorteio sempre vêm depois do próprio sorteio
+  const key = e => e.d?.seq && ['puxar', 'soltar', 'trocar', 'revelado'].includes(e.t) ? Math.max(e.ts, e.d.seq + 1) : e.ts;
+  const s = fresh(), list = [...events.values()].filter(Boolean).sort((a, b) => key(a) - key(b) || (a.id < b.id ? -1 : 1));
   const P = id => s.players[id] ??= { id, trilha: [] };
   for (const { who, t, d, ts } of list) {
     switch (t) {
@@ -641,7 +651,25 @@ async function drawUpdate(force) {
 const holdOn = id => { const h = holds[id]; return h && h.on && h.seq === st.draw?.seq && Date.now() - h.at < 4000 };
 let lastSwap = Date.now();
 const canPlay = () => st.draw && !st.revealed && (st.draw.ids.includes(actor) || (toast('Você não está neste sorteio.'), false));
-const pegar = i => canPlay() && send('puxar', { seq: st.draw.seq, card: i });
+// faz um "fantasma" de um elemento voar de um lugar até outro
+function fly(el, from, to, ms = 650) {
+  const g = el.cloneNode(true); g.removeAttribute('id'); g.classList.remove('gone', 'flip');
+  Object.assign(g.style, { position: 'fixed', left: from.left + 'px', top: from.top + 'px', width: from.width + 'px', height: from.height + 'px', margin: 0, transform: 'none', zIndex: 40, pointerEvents: 'none', transition: `transform ${ms}ms cubic-bezier(.3,.7,.3,1)`, transformOrigin: '0 0' });
+  document.body.appendChild(g);
+  requestAnimationFrame(() => requestAnimationFrame(() => { g.style.transform = `translate(${to.left - from.left}px,${to.top - from.top}px) scale(${to.width / from.width},${to.height / from.height})` }));
+  setTimeout(() => g.remove(), ms + 50);
+}
+const pegar = (i, animate = true) => {
+  if (!canPlay()) return;
+  const c = $(`#ring .cardx[data-c="${i}"]`), mineEl = $('#mine');
+  if (animate && c && st.pulls[actor] != null && !mineEl.hidden) { // troca visível: o seu vai pro círculo, o novo desce
+    const a = c.getBoundingClientRect(), b = mineEl.getBoundingClientRect();
+    fly(mineEl.querySelector('.f'), b, a); fly(c, a, b);
+    mineEl.style.visibility = c.style.visibility = 'hidden';
+    setTimeout(() => { mineEl.style.visibility = c.style.visibility = '' }, 700);
+  }
+  send('puxar', { seq: st.draw.seq, card: i });
+};
 const soltar = () => canPlay() && st.pulls[actor] != null && send('soltar', { seq: st.draw.seq });
 $('#holders').onclick = e => { const b = e.target.closest('[data-h]'); if (!b || b.disabled || !canPlay()) return; const id = b.dataset.h; send('trocar', { seq: st.draw.seq, com: st.trocas?.[actor] === id ? null : id }) };
 // arrastar: card do círculo → embaixo = pegar (troca o seu se já tiver); seu card → círculo = devolver
@@ -656,11 +684,11 @@ function dragCard(src, x0, y0, onDrop) {
 const wheelHit = (x, y) => { const w = $('#wheel').getBoundingClientRect(); return Math.hypot(x - (w.left + w.width / 2), y - (w.top + w.height / 2)) < w.width / 2 };
 $('#ring').addEventListener('pointerdown', e => {
   const c = e.target.closest('.cardx'); if (!c || c.classList.contains('gone') || !st.draw || st.revealed) return; e.preventDefault();
-  dragCard(c, e.clientX, e.clientY, (moved, x, y) => { if (!moved || !wheelHit(x, y)) pegar(+c.dataset.c) });
+  dragCard(c, e.clientX, e.clientY, (moved, x, y) => { if (!moved || !wheelHit(x, y)) pegar(+c.dataset.c, !moved) });
 });
 $('#mine').addEventListener('pointerdown', e => {
   if (!st.draw || st.revealed || st.pulls[actor] == null) return; e.preventDefault();
-  dragCard($('#mine'), e.clientX, e.clientY, (moved, x, y) => { if (moved ? wheelHit(x, y) : confirm('Devolver seu card pro círculo?')) soltar() });
+  dragCard($('#mine'), e.clientX, e.clientY, (moved, x, y) => { if (!moved || wheelHit(x, y)) soltar() });
 });
 function setHold(on) {
   if (holding === on) return; holding = on; $('#hold').classList.toggle('down', on); clearInterval(holdTimer);
