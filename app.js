@@ -250,25 +250,14 @@ function routeTo(p) {
   if (!mine) toast('Marque onde você está (segure o dedo no mapa e arraste pra cima) pra traçar a rota.');
   calc();
 }
-// barrinha da rota no topo do mapa
-function routeBar() {
-  const el = $('#routebar'); if (!B) { el.hidden = true; return }
-  const fl = route ? [...new Set(route.pts.map(p => p.f))] : [];
-  el.hidden = false;
-  el.innerHTML = `<span style="font-size:20px">🧭</span><span class="grow">${route ? '' : A ? 'Sem caminho até ' : 'Marque onde está pra ir até '}<b>${esc(B.n || 'destino')}</b>${route && fl.length > 1 ? `<small style="display:block;font-weight:500;opacity:.7">${fl.map(f => `<a href="#" data-rf="${f}" style="color:inherit">${esc(fname(f))}</a>`).join(' → ')} · escada rolante</small>` : route ? `<small style="display:block;font-weight:500;opacity:.7">${esc(fname(fl[0]))}${routeMe ? ' · segue sua localização' : ''}</small>` : ''}</span><button class="x" id="rbX" aria-label="Encerrar rota">×</button>`;
-}
-$('#routebar').onclick = e => {
-  if (e.target.closest('#rbX')) { A = B = route = null; routeMe = false; $('#qa').value = $('#qb').value = ''; calc(); return }
-  const a = e.target.closest('[data-rf]'); if (a && route) { e.preventDefault(); focus(route.pts.find(p => p.f === +a.dataset.rf)) }
-};
 function calc() {
-  route = A && B ? path(A, B) : null; routeBar(); const fl = route ? [...new Set(route.pts.map(p => p.f))] : [];
+  route = A && B ? path(A, B) : null; const fl = route ? [...new Set(route.pts.map(p => p.f))] : [];
   $('#res').innerHTML = A && B ? `<div class="box">${route ? 'Rota traçada' + (fl.length > 1 ? ' com troca de piso pela escada rolante.' : ' no ' + esc(fname(fl[0])) + '.') : 'Não achei caminho.'}${fl.length > 1 ? '<div class="row" style="margin-top:8px">' + fl.map((f, i) => `<button class="btn sec sm" data-rf="${f}">${i + 1}. ${esc(fname(f))}</button>`).join('') + '</div>' : ''}</div>` : '';
   draw(); if (route) focus(A || B);
 }
 $('#res').onclick = e => { const b = e.target.closest('[data-rf]'); if (b && route) focus(route.pts.find(p => p.f === +b.dataset.rf)) };
 $('#swap').onclick = () => { [A, B] = [B, A]; $('#qa').value = A?.n || ''; $('#qb').value = B?.n || ''; calc() };
-$('#clr').onclick = () => { A = B = route = null; $('#qa').value = $('#qb').value = ''; calc() };
+$('#clr').onclick = () => { A = B = route = null; routeMe = false; $('#qa').value = $('#qb').value = ''; calc() };
 
 // busca com sugestões
 function suggest(inp, ul, cb) {
@@ -366,7 +355,7 @@ const online = {}, holds = {};
 let st = fresh();
 function fresh() { return { players: {}, meets: {}, fase: 'chegada', ponto: null, timer: null, draw: null, pulls: {}, revealed: false, reveal: null, trocas: {}, swaps: [], chat: [], pedidos: [], expelled: {} } }
 // versões: suba VER (e version.txt) a cada atualização; suba MIN_VER quando o formato do jogo mudar
-const VER = 16, MIN_VER = 6;
+const VER = 17, MIN_VER = 6;
 const GAME_EV = new Set(['fase', 'ponto', 'timer', 'sorteio', 'puxar', 'soltar', 'trocar', 'revelado', 'chegou', 'status', 'indo', 'reset']);
 function newVersion() { if (sessionStorage.getItem('dp:reloaded') == VER) return; sessionStorage.setItem('dp:reloaded', VER); toast('Nova versão do app, atualizando…'); setTimeout(() => location.reload(), 1200) }
 setInterval(() => fetch('version.txt?' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => { if (+t > VER) newVersion() }).catch(() => {}), 60000);
@@ -391,7 +380,7 @@ async function onEvent(ev) {
 }
 let lastWipe = null;
 // depois de um 'limpar': esquece o que é local desta sala e pede o perfil de novo
-function wiped() { for (const k of Object.keys(localStorage)) if (k.startsWith('dp:' + room.tag + ':') && !/:(sk|ecdh:.*)$/.test(k)) localStorage.removeItem(k); actor = myPub; A = B = route = null; routeMe = false; setTimeout(routeBar); pickCb = null; hint(''); profAsked = 0; chatSeen = Date.now(); if (drawOpen) $('#drawClose').click(); toast('O admin apagou tudo. Começando do zero!') }
+function wiped() { for (const k of Object.keys(localStorage)) if (k.startsWith('dp:' + room.tag + ':') && !/:(sk|ecdh:.*)$/.test(k)) localStorage.removeItem(k); actor = myPub; A = B = route = null; routeMe = false; pickCb = null; hint(''); profAsked = 0; chatSeen = Date.now(); if (drawOpen) $('#drawClose').click(); toast('O admin apagou tudo. Começando do zero!') }
 function reduce() {
   // relógios de celulares diferem: ações de um sorteio sempre vêm depois do próprio sorteio
   const key = e => e.d?.seq && ['puxar', 'soltar', 'trocar', 'revelado'].includes(e.t) ? Math.max(e.ts, e.d.seq + 1) : e.ts;
@@ -625,7 +614,7 @@ async function render() {
   $('#meBtn').innerHTML = avatar(st.players[actor] || me || { nick: '?' });
   // rota que sai de "Você" acompanha a localização marcada
   const mp = st.players[actor]?.pos;
-  if (routeMe && B && mp && (!A || A.t !== mp.t)) { A = { ...mp, n: 'Você' }; route = path(A, B); routeBar(); draw() }
+  if (routeMe && B && mp && (!A || A.t !== mp.t)) { A = { ...mp, n: 'Você' }; route = path(A, B); draw() }
   if (isAdmin() && loaded && !st.ponto && !pontoSet) { pontoSet = 1; const k = D.pois.find(p => p.n === 'Cabine de Fotos'); if (k) setTimeout(() => { pontoSet = 0; !st.ponto && send('ponto', { f: k.f, x: k.x, y: k.y, n: 'Cabine de Fotos' }, null) }, 3000) }
   if ($('#modal').hidden) theme(st.players[actor]?.cor || me?.cor || '#e0157a');
   $('#status').textContent = !loaded ? 'Conectando à sala…' : !me?.nick ? 'Entre com seu nome pra participar.' : `${liveIds().length} na sala · fase: ${st.fase}`;
@@ -1012,7 +1001,7 @@ async function ceremony(t, num) {
 }
 
 /* ================= admin (?adm) ================= */
-function setActor(id) { actor = id; ls.set(LK('actor'), id); A = B = route = null; routeMe = false; routeBar(); render() }
+function setActor(id) { actor = id; ls.set(LK('actor'), id); A = B = route = null; routeMe = false; render() }
 function renderAdmin() {
   $('nav [data-t=admin]').hidden = false;
   const ids = liveIds(), bots = ids.filter(id => st.players[id].bot), t = st.timer;
