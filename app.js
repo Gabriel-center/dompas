@@ -419,8 +419,9 @@ async function myTarget(id = actor) {
 }
 
 /* ================= perfil e entrada ================= */
-// cor de cada um: a escolhida pela pessoa, ou a que VOCÊ escolheu pra ela (só no seu aparelho)
-function colorOf(p) { return okColor((room && p?.id && ls.get(LK('cor:' + p.id), '')) || p?.cor) }
+// cor de cada um: só a própria pessoa escolhe
+function colorOf(p) { return okColor(p?.cor) }
+const hsl2hex = (h, s, l) => { s /= 100; l /= 100; const f = n => { const k = (n + h / 30) % 12, c = l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)); return Math.round(c * 255).toString(16).padStart(2, '0') }; return '#' + f(0) + f(8) + f(4) };
 function theme(c) { c = okColor(c); const r = document.documentElement.style; r.setProperty('--acc', c); r.setProperty('--acc2', `light-dark(color-mix(in srgb,${c} 14%,#fff),color-mix(in srgb,${c} 30%,#000))`); document.querySelector('meta[name=theme-color]').content = c }
 function avatar(p, cls = 'av') { const f = okPhoto(p?.foto); return f ? `<img class="${cls}" style="--c:${colorOf(p)}" src="${f}" alt="">` : `<span class="${cls}" style="--c:${colorOf(p)}">${esc((p?.nick || '?')[0].toUpperCase())}</span>` }
 function modal(html) { $('#mbody').innerHTML = html; $('#modal').hidden = false } function closeModal() { $('#modal').hidden = true }
@@ -434,10 +435,17 @@ function profileModal() {
   modal(`<h2>Quem é você?</h2><p class="note" style="margin-top:4px">Seu nome e foto aparecem pra galera e no sorteio.</p>
   <label for="pn">Apelido</label><input id="pn" maxlength="20" value="${esc(me.nick || ls.get(LK('nick'), ''))}" placeholder="Ex.: Bia">
   <label>Foto</label><div class="row"><span id="photoPrev">${avatar({ foto, nick: me.nick, cor: me.cor })}</span><label class="btn sec" style="margin:0;display:grid;place-items:center;color:var(--ink)">Escolher foto<input id="pf" type="file" accept="image/*" capture="user" hidden></label></div>
-  <label>Sua cor (tema do app e seu pino no mapa)</label><div class="row" id="pcor">${COLORS.map(c => `<button type="button" class="sw${c === pcor ? ' on' : ''}" data-c="${c}" style="--c:${c}" aria-label="Cor ${c}"></button>`).join('')}<input type="color" id="pcx" value="${pcor}" aria-label="Outra cor"></div>
+  <label>Sua cor (tema do app e seu pino no mapa)</label><div id="cwheel" role="slider" aria-label="Roda de cores: toque ou arraste" tabindex="0"><i id="cdot"></i><span id="cmid" style="background:${pcor}"></span></div>
   <div class="row" style="margin-top:18px"><button class="btn" id="psave">Entrar</button></div>`);
-  const pick = c => { pcor = okColor(c); theme(pcor); $('#pcor').querySelectorAll('.sw').forEach(b => b.classList.toggle('on', b.dataset.c === pcor)) };
-  $('#pcor').onclick = e => { const b = e.target.closest('.sw'); if (b) pick(b.dataset.c) }; $('#pcx').oninput = e => pick(e.target.value);
+  // roda de cores: ângulo = matiz, distância do centro = saturação
+  const wh = $('#cwheel'), setDot = (a, r) => { $('#cdot').style.transform = `rotate(${a}deg) translateY(${-r}px)` };
+  const pick = c => { pcor = okColor(c); theme(pcor); $('#cmid').style.background = pcor };
+  const at = e => { const b = wh.getBoundingClientRect(), dx = e.clientX - b.left - b.width / 2, dy = e.clientY - b.top - b.height / 2;
+    const a = (Math.atan2(dx, -dy) * 180 / Math.PI + 360) % 360, r = Math.min(1, Math.hypot(dx, dy) / (b.width / 2));
+    setDot(a, Math.max(.3, r) * 86); pick(hsl2hex(a, 35 + Math.max(.3, r) * 60, 48)) };
+  wh.onpointerdown = e => { wh.setPointerCapture(e.pointerId); at(e); wh.onpointermove = at }; wh.onpointerup = wh.onpointercancel = () => wh.onpointermove = null;
+  wh.onkeydown = e => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault(); const b = wh.getBoundingClientRect(); const a = (parseFloat(wh.dataset.a || 0) + (e.key === 'ArrowRight' ? 15 : -15) + 360) % 360; wh.dataset.a = a; setDot(a, 78); pick(hsl2hex(a, 85, 48)) };
+  setDot(0, 0);
   $('#pf').onchange = async e => { const f = e.target.files[0]; if (!f) return; foto = await photoFrom(f); $('#photoPrev').innerHTML = avatar({ foto, nick: $('#pn').value, cor: me.cor }) };
   $('#psave').onclick = async () => {
     const nick = $('#pn').value.trim(); if (!nick) { $('#pn').focus(); return }
@@ -565,10 +573,9 @@ function renderGrupo() {
     const p = st.players[id], old = p.pos && Date.now() - p.pos.t > 15 * 60000;
     return `<li data-p="${esc(id)}">${avatar(p)}<span class="grow"><span class="on-dot${isOnline(id) ? ' y' : ''}"></span>${esc(p.nick)}${id === actor ? ' (você)' : ''}${p.bot ? ' · bot' : ''}${p.status === 'pronto' ? ' · pronto ✓' : ''}
     <small>${p.pos ? '📍 ' + esc(p.pos.loja || fname(p.pos.f)) + ' · <b' + (old ? ' style="color:var(--warn)"' : '') + '>atualizado ' + ago(p.pos.t) + '</b>' : 'sem localização'}${p.indo ? '<br>→ indo para ' + esc(p.indo.n) : ''}</small></span>
-    ${id !== actor ? `<input type="color" class="pc" data-pc="${esc(id)}" value="${colorOf(p)}" title="Mudar a cor dessa pessoa (só pra você)" aria-label="Cor de ${esc(p.nick)}"><button class="btn sm sec" data-ask="${esc(id)}">Pedir local</button>` : ''}</li>`
+    ${id !== actor ? `<button class="btn sm sec" data-ask="${esc(id)}">Pedir local</button>` : ''}</li>`
   }).join('')}</ul>`;
   $('#gWhere').onclick = () => askWhere('Que loja você está vendo?'); $('#gProf').onclick = profileModal;
-  $('#glist').querySelectorAll('[data-pc]').forEach(i => { i.onclick = e => e.stopPropagation(); i.onchange = () => { ls.set(LK('cor:' + i.dataset.pc), i.value); render() } });
   $('#glist').querySelectorAll('[data-ask]').forEach(b => b.onclick = e => { e.stopPropagation(); askLoc(b.dataset.ask) });
   $('#glist').querySelectorAll('li[data-p]').forEach(li => li.onclick = () => { const p = st.players[li.dataset.p]; if (p.pos) focus(p.pos); playerCard(li.dataset.p) });
   const ms = Object.entries(st.meets);
