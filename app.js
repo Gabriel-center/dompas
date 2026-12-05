@@ -23,7 +23,7 @@ let D = null, floor = 0, S = 1, TX = 0, TY = 0, R = 0;
 const UPP = [8, 2];
 const map = $('#map'), stage = $('#stage'), img = $('#img'), ov = $('#ov');
 let A = null, B = null, route = null, sel = null, catSel = '', pickCb = null;
-const fname = f => D?.floors[f]?.n || ('Piso ' + f);
+const fname = f => (f === 1 ? 'Piso inferior' : D?.floors[f]?.n) || ('Piso ' + f);
 
 // grafo de corredores
 let nodes = [], adj = [], key = new Map();
@@ -91,7 +91,7 @@ function hdUpdate() {
 function setFloor(f, keep) {
   floor = f; const fl = D.floors[f]; stage.style.width = fl.w / UPP[f] + 'px'; stage.style.height = fl.h / UPP[f] + 'px'; img.src = fl.img; ov.setAttribute('viewBox', `0 0 ${fl.w} ${fl.h}`);
   $('#shapes').innerHTML = D.pois.filter(p => p.f === f && p.p).map(p => `<polygon data-i="${p.i}" points="${p.p.join(' ')}" vector-effect="non-scaling-stroke"/>`).join('');
-  $('#floors').innerHTML = D.floors.map((x, i) => `<button class="chip${i === f ? ' on' : ''}" data-f="${i}">${esc(x.n)}</button>`).join('');
+  $('#floors').innerHTML = D.floors.map((x, i) => `<button class="chip${i === f ? ' on' : ''}" data-f="${i}">${esc(fname(i))}</button>`).join('');
   hiCat(); lastS = 0; if (!keep) fit(); else apply();
 }
 $('#floors').onclick = e => { const b = e.target.closest('[data-f]'); if (b) setFloor(+b.dataset.f) };
@@ -158,7 +158,7 @@ function poly(pts, col, w, dash) { if (pts.length < 2) return ''; return `<polyl
 function pin(p, col, label, big, ring) {
   const k = UPP[floor] / S, rad = (big ? 11 : 8) * k;
   return `<g${up(p.x, p.y)}>${ring ? `<circle cx="${p.x}" cy="${p.y}" r="${rad * 1.9}" fill="${col}" fill-opacity=".22"/>` : ''}<circle cx="${p.x}" cy="${p.y}" r="${rad}" fill="${col}" stroke="#fff" stroke-width="${2.5 * k}"/>` +
-    (label ? `<text x="${p.x}" y="${p.y - rad - 5 * k}" text-anchor="middle" font-size="${13 * k}" font-weight="700" font-family="Inter" fill="#1b1d21" stroke="#fff" stroke-width="${3.5 * k}" paint-order="stroke">${esc(label)}</text>` : '') + '</g>';
+    (label ? `<text x="${p.x}" y="${p.y - rad - 5 * k}" text-anchor="middle" font-size="${13 * k}" font-weight="700" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif" fill="#1b1d21" stroke="#fff" stroke-width="${3.5 * k}" paint-order="stroke">${esc(label)}</text>` : '') + '</g>';
 }
 function draw() {
   if (!D) return; let s = '';
@@ -241,9 +241,25 @@ function playerCard(id) {
   <div class="row"><button class="btn" data-c="go"${q.pos ? '' : ' disabled'}>Rota até ${esc(q.nick)}</button><button class="btn sec" data-c="ask">Pedir localização</button></div>`;
   c.hidden = false;
 }
-function routeTo(p) { const mine = st.players[actor]?.pos; A = mine ? { ...mine, n: 'Você' } : A; B = p; $('#qa').value = A?.n || ''; $('#qb').value = p.n || ''; calc() }
+let routeMe = false;
+function routeTo(p) {
+  const mine = st.players[actor]?.pos; routeMe = true; A = mine ? { ...mine, n: 'Você' } : null; B = p; $('#qa').value = A?.n || ''; $('#qb').value = p.n || '';
+  if (!mine) toast('Marque onde você está (segure o dedo no mapa e arraste pra cima) pra traçar a rota.');
+  calc();
+}
+// barrinha da rota no topo do mapa
+function routeBar() {
+  const el = $('#routebar'); if (!B) { el.hidden = true; return }
+  const fl = route ? [...new Set(route.pts.map(p => p.f))] : [];
+  el.hidden = false;
+  el.innerHTML = `<span style="font-size:20px">🧭</span><span class="grow">${route ? '' : A ? 'Sem caminho até ' : 'Marque onde está pra ir até '}<b>${esc(B.n || 'destino')}</b>${route && fl.length > 1 ? `<small style="display:block;font-weight:500;opacity:.7">${fl.map(f => `<a href="#" data-rf="${f}" style="color:inherit">${esc(fname(f))}</a>`).join(' → ')} · escada rolante</small>` : route ? `<small style="display:block;font-weight:500;opacity:.7">${esc(fname(fl[0]))}${routeMe ? ' · segue sua localização' : ''}</small>` : ''}</span><button class="x" id="rbX" aria-label="Encerrar rota">×</button>`;
+}
+$('#routebar').onclick = e => {
+  if (e.target.closest('#rbX')) { A = B = route = null; routeMe = false; $('#qa').value = $('#qb').value = ''; calc(); return }
+  const a = e.target.closest('[data-rf]'); if (a && route) { e.preventDefault(); focus(route.pts.find(p => p.f === +a.dataset.rf)) }
+};
 function calc() {
-  route = A && B ? path(A, B) : null; const fl = route ? [...new Set(route.pts.map(p => p.f))] : [];
+  route = A && B ? path(A, B) : null; routeBar(); const fl = route ? [...new Set(route.pts.map(p => p.f))] : [];
   $('#res').innerHTML = A && B ? `<div class="box">${route ? 'Rota traçada' + (fl.length > 1 ? ' com troca de piso pela escada rolante.' : ' no ' + esc(fname(fl[0])) + '.') : 'Não achei caminho.'}${fl.length > 1 ? '<div class="row" style="margin-top:8px">' + fl.map((f, i) => `<button class="btn sec sm" data-rf="${f}">${i + 1}. ${esc(fname(f))}</button>`).join('') + '</div>' : ''}</div>` : '';
   draw(); if (route) focus(A || B);
 }
@@ -347,11 +363,11 @@ const online = {}, holds = {};
 let st = fresh();
 function fresh() { return { players: {}, meets: {}, fase: 'chegada', ponto: null, timer: null, draw: null, pulls: {}, revealed: false, reveal: null, trocas: {}, swaps: [], chat: [], pedidos: [], expelled: {} } }
 // versões: suba VER (e version.txt) a cada atualização; suba MIN_VER quando o formato do jogo mudar
-const VER = 8, MIN_VER = 6;
+const VER = 9, MIN_VER = 6;
 const GAME_EV = new Set(['fase', 'ponto', 'timer', 'sorteio', 'puxar', 'soltar', 'trocar', 'revelado', 'chegou', 'status', 'indo', 'reset']);
 function newVersion() { if (sessionStorage.getItem('dp:reloaded') == VER) return; sessionStorage.setItem('dp:reloaded', VER); toast('Nova versão do app, atualizando…'); setTimeout(() => location.reload(), 1200) }
 setInterval(() => fetch('version.txt?' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => { if (+t > VER) newVersion() }).catch(() => {}), 60000);
-const ADMIN_ONLY = new Set(['fase', 'ponto', 'timer', 'sorteio', 'expulsar', 'bot', 'reset', 'revelado']);
+const ADMIN_ONLY = new Set(['limpar', 'fase', 'ponto', 'timer', 'sorteio', 'expulsar', 'bot', 'reset', 'revelado']);
 async function onEvent(ev) {
   if (events.has(ev.id) || !verifyEvent(ev)) return;
   let m; try { m = await dec(ev.content) } catch { return }
@@ -370,10 +386,17 @@ async function onEvent(ev) {
   events.set(ev.id, { who, t: m.t, d: m.d || {}, ts, id: ev.id });
   reduce(); scheduleRender();
 }
+let lastWipe = null;
+// depois de um 'limpar': esquece o que é local desta sala e pede o perfil de novo
+function wiped() { for (const k of Object.keys(localStorage)) if (k.startsWith('dp:' + room.tag + ':') && !/:(sk|ecdh:.*)$/.test(k)) localStorage.removeItem(k); actor = myPub; A = B = route = null; routeMe = false; setTimeout(routeBar); pickCb = null; hint(''); profAsked = 0; chatSeen = Date.now(); if (drawOpen) $('#drawClose').click(); toast('O admin apagou tudo. Começando do zero!') }
 function reduce() {
   // relógios de celulares diferem: ações de um sorteio sempre vêm depois do próprio sorteio
   const key = e => e.d?.seq && ['puxar', 'soltar', 'trocar', 'revelado'].includes(e.t) ? Math.max(e.ts, e.d.seq + 1) : e.ts;
-  const s = fresh(), list = [...events.values()].filter(Boolean).sort((a, b) => key(a) - key(b) || (a.id < b.id ? -1 : 1));
+  // 'limpar' (admin) apaga TUDO que veio antes: recomeça do zero
+  let all = [...events.values()].filter(Boolean); const wipe = Math.max(0, ...all.filter(e => e.t === 'limpar').map(e => e.ts));
+  if (wipe) all = all.filter(e => e.ts > wipe);
+  if (wipe !== lastWipe) { if (lastWipe != null && wipe > lastWipe) wiped(); lastWipe = wipe }
+  const s = fresh(), list = all.sort((a, b) => key(a) - key(b) || (a.id < b.id ? -1 : 1));
   const P = id => s.players[id] ??= { id, trilha: [] };
   for (const { who, t, d, ts } of list) {
     switch (t) {
@@ -399,6 +422,7 @@ function reduce() {
         if (s.trocas[o] === who) { [s.pulls[who], s.pulls[o]] = [s.pulls[o], s.pulls[who]]; delete s.trocas[o]; delete s.trocas[who]; s.swaps.push({ a: who, b: o, ts }) } else s.trocas[who] = o;
         break }
       case 'revelado': if (s.draw && d.seq === s.draw.seq && d.pairs) { s.revealed = true; s.reveal = d } break;
+      case 'sair': delete s.players[who]; break;
       case 'chat': { const m = String(d.m || '').trim().slice(0, 500); if (m) (s.chat ??= []).push({ who, m, ts }); break }
       case 'expulsar': s.expelled[d.id] = true; break;
       case 'reset': s.fase = 'chegada'; s.draw = null; s.pulls = {}; s.revealed = false; s.reveal = null; s.trocas = {}; s.timer = null; s.meets = {}; for (const p of Object.values(s.players)) { p.chegou = 0; p.status = ''; p.indo = null } break;
@@ -472,7 +496,15 @@ function profileModal() {
   <label for="pn">Apelido</label><input id="pn" maxlength="20" value="${esc(me.nick || ls.get(LK('nick'), ''))}" placeholder="Ex.: Bia">
   <label>Foto</label><div class="row"><span id="photoPrev">${avatar({ foto, nick: me.nick, cor: me.cor })}</span><label class="btn sec" style="margin:0;display:grid;place-items:center;color:var(--ink)">Escolher foto<input id="pf" type="file" accept="image/*" capture="user" hidden></label></div>
   <label>Sua cor (tema do app e seu pino no mapa)</label><div id="cwheel" role="slider" aria-label="Roda de cores: toque ou arraste" tabindex="0"><i id="cdot"></i><span id="cmid" style="background:${pcor}"></span></div>
-  <div class="row" style="margin-top:18px"><button class="btn" id="psave">Entrar</button></div>`);
+  <div class="row" style="margin-top:18px"><button class="btn grow" id="psave">${me.nick ? 'Salvar' : 'Entrar'}</button>${me.nick ? '<button class="btn sec" id="pclose">Fechar</button>' : ''}</div>
+  ${me.nick ? '<div class="row" style="margin-top:22px"><button class="btn sec danger grow" id="pout">Sair da sala</button></div>' : ''}`);
+  $('#pclose')?.addEventListener('click', () => { closeModal(); render() });
+  $('#pout')?.addEventListener('click', async () => {
+    if (!confirm('Sair da sala? Seu perfil some pra galera e este aparelho esquece a sala.')) return;
+    await send('sair', {}, null);
+    for (const k of Object.keys(localStorage)) if (k.startsWith('dp:' + room.tag + ':')) localStorage.removeItem(k);
+    location.replace(location.pathname);
+  });
   // roda de cores: ângulo = matiz, distância do centro = saturação
   const wh = $('#cwheel'), setDot = (a, r) => { $('#cdot').style.transform = `rotate(${a}deg) translateY(${-r}px)` };
   const pick = c => { pcor = okColor(c); theme(pcor); $('#cmid').style.background = pcor };
@@ -506,7 +538,7 @@ function pickStore(title, cb, extra = '') {
 function askWhere(title) {
   pickStore(title, p => {
     send('pos', { f: p.f, x: p.x, y: p.y, loja: p.n }); ls.set(LK('lastAsk'), Date.now());
-    if (st.fase === 'chegada' && st.ponto) { A = { ...p, n: 'Você' }; B = st.ponto; calc() } else focus(p);
+    if (st.fase === 'chegada' && st.ponto) { routeMe = true; A = { ...p, n: 'Você' }; B = st.ponto; calc() } else focus(p);
   });
 }
 function askLoc(id) { send('pedir', { alvo: id }); toast(`Pedido enviado pra ${esc(st.players[id]?.nick)}.`, 3000) }
@@ -546,24 +578,35 @@ async function render() {
   // abre o sorteio pra todo mundo quando o admin sortear (uma vez por sorteio)
   if (loaded && st.fase === 'sorteio' && st.draw && !st.revealed && !drawOpen && autoDraw !== st.draw.seq && st.draw.ids.includes(actor)) { autoDraw = st.draw.seq; openDraw() }
   const me = st.players[myPub];
+  $('#meBtn').innerHTML = avatar(st.players[actor] || me || { nick: '?' });
+  // rota que sai de "Você" acompanha a localização marcada
+  const mp = st.players[actor]?.pos;
+  if (routeMe && B && mp && (!A || A.t !== mp.t)) { A = { ...mp, n: 'Você' }; route = path(A, B); routeBar(); draw() }
+  if (isAdmin() && loaded && !st.ponto && !pontoSet) { pontoSet = 1; const k = D.pois.find(p => p.n === 'Cabine de Fotos'); if (k) setTimeout(() => { pontoSet = 0; !st.ponto && send('ponto', { f: k.f, x: k.x, y: k.y, n: 'Cabine de Fotos' }, null) }, 3000) }
   if ($('#modal').hidden) theme(st.players[actor]?.cor || me?.cor || '#e0157a');
   $('#status').textContent = !loaded ? 'Conectando à sala…' : !me?.nick ? 'Entre com seu nome pra participar.' : `${liveIds().length} na sala · fase: ${st.fase}`;
   if (loaded && !me?.nick && $('#modal').hidden && !profAsked) { profAsked = 1; profileModal() }
 }
-let profAsked = 0, autoDraw = null, chatSeen = +localStorage.getItem('dp:chatSeen') || 0, chatN = -1;
+let profAsked = 0, pontoSet = 0, autoDraw = null, chatSeen = +localStorage.getItem('dp:chatSeen') || 0, chatN = -1;
 function renderChat() {
   const box = $('#clist'), msgs = (st.chat || []).slice(-200), onTab = $('#t-chat').classList.contains('on');
   if (msgs.length !== chatN) {
     const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 60; chatN = msgs.length;
     box.innerHTML = msgs.length ? msgs.map(c => { const p = st.players[c.who] || {}, mine = c.who === actor;
-      return `<li class="${mine ? 'me' : ''}">${mine ? '' : avatar(p)}<div><small>${mine ? '' : esc(p.nick || '?') + ' · '}${new Date(c.ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</small><p>${esc(c.m)}</p></div></li>` }).join('') : '<li class="note">Nenhuma mensagem ainda.</li>';
+      return `<li class="${mine ? 'me' : ''}${!mine && mentionsMe(c.m) ? ' men' : ''}">${mine ? '' : avatar(p)}<div><small>${mine ? '' : esc(p.nick || '?') + ' · '}${new Date(c.ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</small><p>${esc(c.m).replace(/(^|\s)(@[\wÀ-ú]+)/g, '$1<b class="at">$2</b>')}</p></div></li>` }).join('') : '<li class="note">Nenhuma mensagem ainda. Use @nome ou @all pra chamar alguém.</li>';
     if (atEnd || onTab) box.scrollTop = box.scrollHeight;
   }
   const last = msgs.length ? msgs[msgs.length - 1].ts : 0;
   if (onTab && last > chatSeen) { chatSeen = last; localStorage.setItem('dp:chatSeen', last) }
-  const unread = msgs.filter(c => c.ts > chatSeen && c.who !== actor).length;
-  $('nav [data-t=chat]').innerHTML = 'Chat' + (unread ? ` <b class="badge">${unread}</b>` : '');
+  const news = msgs.filter(c => c.ts > chatSeen && c.who !== actor), pinged = news.some(c => mentionsMe(c.m));
+  const b = $('#chatBtn'); b.innerHTML = '💬' + (news.length ? `<b class="badge">${news.length > 99 ? '99+' : news.length}</b>` : ''); b.classList.toggle('ping', pinged);
+  if (pinged && news.at(-1).ts > lastPing) { lastPing = news.at(-1).ts; navigator.vibrate?.([60, 40, 60]); toast(`${st.players[news.at(-1).who]?.nick || 'Alguém'} te chamou no chat`) }
 }
+let lastPing = Date.now();
+const normNick = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, '');
+function mentionsMe(m) { const me = normNick(st.players[actor]?.nick); return /(^|\s)@(all|todos|galera)\b/i.test(m) || (!!me && (m.match(/@[\wÀ-ú]+/g) || []).some(t => normNick(t.slice(1)) === me)) }
+$('#meBtn').onclick = () => { if (room) profileModal() };
+$('#chatBtn').onclick =() => { tab('chat'); if (innerWidth <= 760 && shIdx < 1) setSheet(1); setTimeout(() => $('#cin').focus({ preventScroll: true }), 300) };
 $('#cform').onsubmit = e => { e.preventDefault(); const i = $('#cin'), m = i.value.trim(); if (!m || !room) return; i.value = ''; send('chat', { m }) };
 function renderJogo() {
   const me = st.players[actor] || {}, ids = liveIds(), el = $('#t-jogo'); let h = '';
@@ -604,20 +647,20 @@ function renderJogo() {
 }
 function renderGrupo() {
   const ids = liveIds().sort((a, b) => (st.players[b].pos?.t || 0) - (st.players[a].pos?.t || 0));
-  $('#glist').innerHTML = `<div class="row"><h2 class="grow">Galera</h2><button class="btn sm sec" id="gWhere">Marcar onde estou</button><button class="btn sm sec" id="gProf">Meu perfil</button></div>
+  $('#glist').innerHTML = `<div class="row"><h2 class="grow">Galera</h2><button class="btn sm sec" id="gWhere">Marcar onde estou</button></div>
   <ul class="list">${ids.map(id => {
     const p = st.players[id], old = p.pos && Date.now() - p.pos.t > 15 * 60000;
     return `<li data-p="${esc(id)}">${avatar(p)}<span class="grow"><span class="on-dot${isOnline(id) ? ' y' : ''}"></span>${esc(p.nick)}${id === actor ? ' (você)' : ''}${p.bot ? ' · bot' : ''}${p.status === 'pronto' ? ' · pronto ✓' : ''}
     <small>${p.pos ? '📍 ' + esc(p.pos.loja || fname(p.pos.f)) + ' · <b' + (old ? ' style="color:var(--warn)"' : '') + '>atualizado ' + ago(p.pos.t) + '</b>' : 'sem localização'}${p.indo ? '<br>→ indo para ' + esc(p.indo.n) : ''}</small></span>
     ${id !== actor ? `<button class="btn sm sec" data-ask="${esc(id)}">Pedir local</button>` : ''}</li>`
   }).join('')}</ul>`;
-  $('#gWhere').onclick = () => askWhere('Que loja você está vendo?'); $('#gProf').onclick = profileModal;
+  $('#gWhere').onclick = () => askWhere('Que loja você está vendo?');
   $('#glist').querySelectorAll('[data-ask]').forEach(b => b.onclick = e => { e.stopPropagation(); askLoc(b.dataset.ask) });
   $('#glist').querySelectorAll('li[data-p]').forEach(li => li.onclick = () => { const p = st.players[li.dataset.p]; if (p.pos) focus(p.pos); playerCard(li.dataset.p) });
-  const ms = Object.entries(st.meets);
-  $('#elist').innerHTML = ms.length ? ms.map(([id, m]) => `<li data-m="${esc(id)}"><span class="num" style="background:var(--ok)">⌖</span><span class="grow">${esc(m.hora ? m.hora + ' · ' : '')}${esc(m.nome)}<small>${esc(m.local)} · por ${esc(st.players[m.por]?.nick || '?')}</small></span><button class="btn sm sec" data-go="${esc(id)}">Rota</button>${m.por === actor || isAdmin() ? `<button class="x" data-del="${esc(id)}" aria-label="Apagar">×</button>` : ''}</li>`).join('') : '<li><small>Nenhum ainda.</small></li>';
+  const ms = Object.entries(st.meets); if (st.ponto) ms.unshift(['__ponto', { ...st.ponto, nome: st.ponto.n, local: 'Ponto principal da galera', por: room.admin }]);
+  $('#elist').innerHTML = ms.length ? ms.map(([id, m]) => `<li data-m="${esc(id)}"><span class="num" style="background:var(--ok)">⌖</span><span class="grow">${esc(m.hora ? m.hora + ' · ' : '')}${esc(m.nome)}<small>${esc(m.local)}${id === '__ponto' ? '' : ' · por ' + esc(st.players[m.por]?.nick || '?')}</small></span><button class="btn sm sec" data-go="${esc(id)}">Rota</button>${id !== '__ponto' && (m.por === actor || isAdmin()) ? `<button class="x" data-del="${esc(id)}" aria-label="Apagar">×</button>` : ''}</li>`).join('') : '<li><small>Nenhum ainda.</small></li>';
 }
-$('#elist').onclick = e => { const li = e.target.closest('[data-m]'); if (!li) return; const m = st.meets[li.dataset.m]; if (e.target.closest('[data-del]')) send('encontro_del', { id: li.dataset.m }); else if (e.target.closest('[data-go]')) routeTo({ ...m, n: m.nome }); else focus(m) };
+$('#elist').onclick = e => { const li = e.target.closest('[data-m]'); if (!li) return; const m = li.dataset.m === '__ponto' ? { ...st.ponto, nome: st.ponto?.n } : st.meets[li.dataset.m]; if (!m) return; if (e.target.closest('[data-del]')) send('encontro_del', { id: li.dataset.m }); else { routeTo({ ...m, n: m.nome }); if (innerWidth <= 760) setSheet(0) } };
 // pedidos de localização feitos a mim (ou ao bot que estou controlando)
 const seenAsk = new Set();
 function pedidosCheck() {
@@ -725,7 +768,7 @@ for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) $('#hold').addE
 setInterval(() => drawOpen && drawUpdate(), 1500);
 
 /* ================= admin (?adm) ================= */
-function setActor(id) { actor = id; ls.set(LK('actor'), id); A = B = route = null; render() }
+function setActor(id) { actor = id; ls.set(LK('actor'), id); A = B = route = null; routeMe = false; routeBar(); render() }
 function renderAdmin() {
   $('nav [data-t=admin]').hidden = false;
   const ids = liveIds(), bots = ids.filter(id => st.players[id].bot), t = st.timer;
@@ -743,7 +786,7 @@ function renderAdmin() {
   <ul class="list">${bots.map(id => { const p = st.players[id]; return `<li>${avatar(p)}<span class="grow">${esc(p.nick)}<small>${p.pos ? esc(p.pos.loja) + ' · ' + ago(p.pos.t) : 'sem posição'}${p.chegou ? ' · chegou' : ''}</small></span><button class="btn sm sec" data-play="${esc(id)}">Controlar</button><button class="btn sm sec" data-delbot="${esc(id)}" aria-label="Apagar ${esc(p.nick)}">🗑</button></li>` }).join('')}</ul>
   ${bots.length > 1 ? '<button class="btn sm sec" id="aDelBots">Apagar todos os bots</button>' : ''}
   <h3>Pessoas</h3><ul class="list">${ids.filter(id => !st.players[id].bot).map(id => `<li>${avatar(st.players[id])}<span class="grow">${esc(st.players[id].nick)}</span>${id !== myPub ? `<button class="btn sm sec" data-kick="${esc(id)}">Remover</button>` : ''}</li>`).join('')}</ul>
-  <h3>Recomeçar</h3><button class="btn sec sm" id="aReset">Zerar o jogo (mantém perfis)</button>`;
+  <h3>Recomeçar</h3><div class="row" style="margin-top:8px"><button class="btn sec sm" id="aReset">Zerar o jogo (mantém perfis)</button><button class="btn sm danger" id="aWipe">Apagar tudo</button></div><p class="note">Apagar tudo remove perfis, bots, chat, posições, pontos, sorteio. Todo mundo começa do zero (o link continua o mesmo).</p>`;
   const copy = (txt, b) => navigator.clipboard.writeText(txt).then(() => b.textContent = 'Copiado!', () => prompt('Copie:', txt));
   $('#aLink').onclick = e => copy(link, e.target);
   $('#aAdm').onclick = e => copy(base + '?adm#s=' + room.k + '.' + room.admin + '&k=' + hex(mySk), e.target);
@@ -770,6 +813,7 @@ function renderAdmin() {
   $('#aDelBots')?.addEventListener('click', async () => { if (!confirm(`Apagar ${bots.length} bots?`)) return; for (const id of bots) await delBot(id) });
   $('#t-admin').querySelectorAll('[data-kick]').forEach(b => b.onclick = () => send('expulsar', { id: b.dataset.kick }, null));
   $('#aReset').onclick = () => send('reset', {}, null);
+  $('#aWipe').onclick = () => { if (prompt('Isso apaga TUDO da sala pra todo mundo. Digite APAGAR pra confirmar:')?.trim().toUpperCase() === 'APAGAR') send('limpar', {}, null) };
 }
 
 /* ================= início ================= */
