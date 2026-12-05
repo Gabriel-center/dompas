@@ -679,7 +679,8 @@ function renderAdmin() {
   <h3>Cronômetro</h3><div class="row" style="margin-top:8px"><input id="aMin" type="number" min="1" max="300" value="${t ? Math.round(t.dur / 60000) : 60}" style="width:90px"> min
   <button class="btn sm" id="aStart">Iniciar</button>${t ? `<button class="btn sm sec" id="aPause">${t.paused ? 'Retomar' : 'Pausar'}</button><button class="btn sm sec" id="aPlus">+5 min</button>` : ''}</div>
   <h3>Bots</h3><div class="row" style="margin-top:8px"><input id="aBot" placeholder="Nome do bot" maxlength="20" style="flex:1"><button class="btn sm" id="aAddBot">Criar bot</button></div>
-  <ul class="list">${bots.map(id => { const p = st.players[id]; return `<li>${avatar(p)}<span class="grow">${esc(p.nick)}<small>${p.pos ? esc(p.pos.loja) + ' · ' + ago(p.pos.t) : 'sem posição'}${p.chegou ? ' · chegou' : ''}</small></span><button class="btn sm sec" data-play="${esc(id)}">Controlar</button></li>` }).join('')}</ul>
+  <ul class="list">${bots.map(id => { const p = st.players[id]; return `<li>${avatar(p)}<span class="grow">${esc(p.nick)}<small>${p.pos ? esc(p.pos.loja) + ' · ' + ago(p.pos.t) : 'sem posição'}${p.chegou ? ' · chegou' : ''}</small></span><button class="btn sm sec" data-play="${esc(id)}">Controlar</button><button class="btn sm sec" data-delbot="${esc(id)}" aria-label="Apagar ${esc(p.nick)}">🗑</button></li>` }).join('')}</ul>
+  ${bots.length > 1 ? '<button class="btn sm sec" id="aDelBots">Apagar todos os bots</button>' : ''}
   <h3>Pessoas</h3><ul class="list">${ids.filter(id => !st.players[id].bot).map(id => `<li>${avatar(st.players[id])}<span class="grow">${esc(st.players[id].nick)}</span>${id !== myPub ? `<button class="btn sm sec" data-kick="${esc(id)}">Remover</button>` : ''}</li>`).join('')}</ul>
   <h3>Recomeçar</h3><button class="btn sec sm" id="aReset">Zerar o jogo (mantém perfis)</button>`;
   const copy = (txt, b) => navigator.clipboard.writeText(txt).then(() => b.textContent = 'Copiado!', () => prompt('Copie:', txt));
@@ -703,6 +704,9 @@ function renderAdmin() {
     await send('bot', { id, nick, cor: COLORS[(Object.keys(st.players).length + 3) % COLORS.length], ecdh: j.pub }, null);
   };
   $('#t-admin').querySelectorAll('[data-play]').forEach(b => b.onclick = () => { setActor(b.dataset.play); tab('jogo') });
+  const delBot = id => { if (actor === id) setActor(myPub); return send('expulsar', { id }, null) };
+  $('#t-admin').querySelectorAll('[data-delbot]').forEach(b => b.onclick = () => delBot(b.dataset.delbot));
+  $('#aDelBots')?.addEventListener('click', async () => { if (!confirm(`Apagar ${bots.length} bots?`)) return; for (const id of bots) await delBot(id) });
   $('#t-admin').querySelectorAll('[data-kick]').forEach(b => b.onclick = () => send('expulsar', { id: b.dataset.kick }, null));
   $('#aReset').onclick = () => send('reset', {}, null);
 }
