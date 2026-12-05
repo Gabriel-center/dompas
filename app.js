@@ -366,7 +366,7 @@ const online = {}, holds = {};
 let st = fresh();
 function fresh() { return { players: {}, meets: {}, fase: 'chegada', ponto: null, timer: null, draw: null, pulls: {}, revealed: false, reveal: null, trocas: {}, swaps: [], chat: [], pedidos: [], expelled: {} } }
 // versões: suba VER (e version.txt) a cada atualização; suba MIN_VER quando o formato do jogo mudar
-const VER = 13, MIN_VER = 6;
+const VER = 14, MIN_VER = 6;
 const GAME_EV = new Set(['fase', 'ponto', 'timer', 'sorteio', 'puxar', 'soltar', 'trocar', 'revelado', 'chegou', 'status', 'indo', 'reset']);
 function newVersion() { if (sessionStorage.getItem('dp:reloaded') == VER) return; sessionStorage.setItem('dp:reloaded', VER); toast('Nova versão do app, atualizando…'); setTimeout(() => location.reload(), 1200) }
 setInterval(() => fetch('version.txt?' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => { if (+t > VER) newVersion() }).catch(() => {}), 60000);
@@ -615,6 +615,7 @@ async function proximity() {
 }
 async function render() {
   if (!D || !room) return;
+  if (drawOpen) { drawUpdate(); return } // tela cheia do sorteio por cima: o resto atualiza quando fechar
   await proximity(); banner(); renderJogo(); renderGrupo(); renderChat(); if (isAdmin() && ADM) renderAdmin(); draw(); drawUpdate(); pedidosCheck();
   // abre o sorteio pra todo mundo quando o admin sortear (uma vez por sorteio)
   if (loaded && st.fase === 'sorteio' && st.draw && !st.revealed && !drawOpen && autoDraw !== st.draw.seq && st.draw.ids.includes(actor)) { autoDraw = st.draw.seq; openDraw() }
@@ -813,26 +814,34 @@ muteIcon(); muteBtn.onclick = e => { e.stopPropagation(); SFX.setMuted(!SFX.mute
 
 /* ================= sorteio: cards girando ================= */
 let drawOpen = false, holding = false, holdTimer = 0;
-function openDraw() { drawOpen = true; $('#draw').hidden = false; drawUpdate(true); if (!spinRaf) { spinLast = 0; spinRaf = requestAnimationFrame(spinLoop) } }
-$('#drawClose').onclick = () => { drawOpen = false; $('#draw').hidden = true; setHold(false); rvStop(); SFX.drone(0) };
-// a roda gira sozinha e acelera conforme a galera segura "Revelar"; os números ficam sempre de pé
-let spinTh = 0, spinV = 1, spinLast = 0, spinRaf = 0, holdFrac = 0;
-function spinLoop(now) {
-  if (!drawOpen) { spinRaf = 0; SFX.drone(0); return }
-  const dt = Math.min(100, now - (spinLast || now)); spinLast = now;
-  const want = st.revealed ? .25 : 1 + holdFrac * holdFrac * 9; spinV += (want - spinV) * .025;
-  const prev = spinTh; spinTh = (spinTh + dt / 18000 * 2 * Math.PI * spinV) % (2 * Math.PI);
-  // clique de roleta a cada card que passa, só quando alguém está segurando
-  const n = st.draw?.ids.length || 1, slot = 2 * Math.PI / n; if (holdFrac > 0 && Math.floor(spinTh / slot) !== Math.floor(prev / slot)) SFX.tick(1 + holdFrac * .5);
-  if (now - (spinLoop.dr || 0) > 250) { spinLoop.dr = now; SFX.drone(holdFrac) }
-  $('#ring').style.setProperty('--th', spinTh + 'rad'); $('#draw').style.setProperty('--hf', holdFrac.toFixed(2));
-  spinRaf = requestAnimationFrame(spinLoop);
+function openDraw() { drawOpen = true; $('#draw').hidden = false; drawUpdate(true); clearInterval(spinTimer); spinTimer = setInterval(spinCtl, 60) }
+$('#drawClose').onclick = () => { drawOpen = false; $('#draw').hidden = true; setHold(false); rvStop(); SFX.drone(0); clearInterval(spinTimer); spinAn.forEach(a => a.cancel()); spinAn = []; render() };
+// a roda gira sozinha (animação na GPU, sem JS a cada quadro) e acelera conforme a galera segura "Revelar";
+// os números giram ao contrário no mesmo ritmo, então ficam sempre de pé
+const SPIN_MS = 18000, TAU = 2 * Math.PI;
+let spinAn = [], spinV = 1, spinTimer = 0, spinSlot = -1, spinK = 0, holdFrac = 0;
+function spinStart() {
+  spinAn.forEach(a => a.cancel()); const ring = $('#ring'), t0 = document.timeline.currentTime;
+  const mk = (el, a) => { const an = el.animate([{ transform: `rotate(${a}rad)` }, { transform: `rotate(${a + TAU}rad)` }], { duration: SPIN_MS, iterations: Infinity }); an.startTime = t0; an.playbackRate = spinV; return an };
+  spinAn = [mk(ring, 0), ...[...ring.querySelectorAll('.cardx span')].map(sp => { const an = sp.animate([{ transform: `rotate(${-sp.dataset.a}rad)` }, { transform: `rotate(${-sp.dataset.a - TAU}rad)` }], { duration: SPIN_MS, iterations: Infinity }); an.startTime = t0; an.playbackRate = spinV; return an })];
 }
+function spinCtl() {
+  if (!drawOpen || !spinAn.length) return;
+  const want = st.revealed ? .25 : 1 + holdFrac * holdFrac * 9, nv = spinV + (want - spinV) * .12;
+  if (Math.abs(nv - spinV) / spinV > .03 || (Math.abs(nv - want) < .02 && spinV !== want)) { spinV = Math.abs(nv - want) < .02 ? want : nv; spinAn.forEach(a => a.playbackRate = spinV) }
+  // clique de roleta a cada card que passa, só quando alguém está segurando
+  const n = st.draw?.ids.length || 1, slot = Math.floor((spinAn[0].currentTime % SPIN_MS) / SPIN_MS * n);
+  if (holdFrac > 0 && slot !== spinSlot) SFX.tick(1 + holdFrac * .5); spinSlot = slot;
+  if (++spinK % 4 === 0) SFX.drone(holdFrac);
+}
+// só escreve no DOM quando muda (a tela do sorteio atualiza várias vezes por segundo)
+const setHTML = (el, h) => { if (el._h !== h) { el._h = h; el.innerHTML = h } };
 async function drawUpdate(force) {
   if (!drawOpen || !st.draw) return; const d = st.draw, n = d.ids.length, ring = $('#ring');
   if (force || ring.childElementCount !== n || ring.dataset.seq != d.seq) {
     ring.dataset.seq = d.seq; ring.innerHTML = '';
-    for (let i = 0; i < n; i++) { const c = document.createElement('button'); c.className = 'cardx'; c.dataset.c = i; c.setAttribute('aria-label', 'Puxar card ' + (i + 1)); c.innerHTML = `<span style="--a:${i / n * 2 * Math.PI}rad">${i + 1}</span>`; ring.appendChild(c) }
+    for (let i = 0; i < n; i++) { const c = document.createElement('button'); c.className = 'cardx'; c.dataset.c = i; c.setAttribute('aria-label', 'Puxar card ' + (i + 1)); c.innerHTML = `<span data-a="${i / n * TAU}">${i + 1}</span>`; ring.appendChild(c) }
+    spinStart();
   }
   const R0 = ring.clientWidth * .38, owner = Object.fromEntries(Object.entries(st.pulls).map(([k, v]) => [v, k]));
   [...ring.children].forEach((c, i) => {
@@ -841,25 +850,25 @@ async function drawUpdate(force) {
     else { c.classList.remove('gone'); c.style.transform = `rotate(${a}rad) translateY(${-R0}px)` }
   });
   const mine = st.pulls[actor] != null, mineEl = $('#mine');
-  mineEl.hidden = !mine; mineEl.querySelector('.f').textContent = mine ? st.pulls[actor] + 1 : '?';
+  mineEl.hidden = !mine; setHTML(mineEl.querySelector('.f'), String(mine ? st.pulls[actor] + 1 : '?'));
   const all = d.ids.every(id => st.pulls[id] != null);
   const humans = d.ids.filter(id => !st.players[id]?.bot), anyHold = humans.some(id => holdOn(id));
-  const holdingN = d.ids.filter(id => st.players[id]?.bot ? anyHold || holdOn(id) : holdOn(id)).length; holdFrac = all && !st.revealed ? holdingN / n : 0;
-  $('#hold').innerHTML = st.revealed ? 'Revelado!' : `Revelar<small>${all ? `${holdingN}/${n} segurando` : 'todos puxem primeiro'}</small>`;
-  $('#drawMsg').textContent = st.revealed ? 'Esse é o seu amigo secreto!' : !mine ? 'Arraste um card pra baixo (ou toque) pra pegar' : all ? 'Todo mundo segura "Revelar" junto!' : `Esperando: ${d.ids.filter(id => st.pulls[id] == null).map(id => st.players[id]?.nick).join(', ')}`;
+  const holdingN = d.ids.filter(id => st.players[id]?.bot ? anyHold || holdOn(id) : holdOn(id)).length; holdFrac = all && !st.revealed ? holdingN / n : 0; if ($('#draw')._hf !== holdFrac) { $('#draw')._hf = holdFrac; $('#draw').style.setProperty('--hf', holdFrac.toFixed(2)) }
+  setHTML($('#hold'), st.revealed ? 'Revelado!' : `Revelar<small>${all ? `${holdingN}/${n} segurando` : 'todos puxem primeiro'}</small>`);
+  setHTML($('#drawMsg'), st.revealed ? 'Esse é o seu amigo secreto!' : !mine ? 'Arraste um card pra baixo (ou toque) pra pegar' : all ? 'Todo mundo segura "Revelar" junto!' : `Esperando: ${d.ids.filter(id => st.pulls[id] == null).map(id => esc(st.players[id]?.nick || '?')).join(', ')}`);
   // quem está com card: toque pra propor troca
   const hs = d.ids.filter(id => st.pulls[id] != null), pedem = Object.entries(st.trocas || {}).filter(([, b]) => b === actor).map(([a]) => a);
-  $('#holders').innerHTML = st.revealed ? '' : hs.map(id => { const p = st.players[id] || {}, me = id === actor, eu = st.trocas?.[actor] === id, ele = pedem.includes(id);
-    return `<button class="hd${eu ? ' eu' : ''}${ele ? ' ele' : ''}" data-h="${esc(id)}"${me || !mine ? ' disabled' : ''}>${avatar(p)}<small>${esc(me ? 'você' : p.nick || '?')}<span class="n">${st.pulls[id] + 1}</span>${ele ? '<br>quer trocar!' : eu ? '<br>pedido…' : ''}</small></button>` }).join('');
+  setHTML($('#holders'), st.revealed ? '' : hs.map(id => { const p = st.players[id] || {}, me = id === actor, eu = st.trocas?.[actor] === id, ele = pedem.includes(id);
+    return `<button class="hd${eu ? ' eu' : ''}${ele ? ' ele' : ''}" data-h="${esc(id)}"${me || !mine ? ' disabled' : ''}>${avatar(p)}<small>${esc(me ? 'você' : p.nick || '?')}<span class="n">${st.pulls[id] + 1}</span>${ele ? '<br>quer trocar!' : eu ? '<br>pedido…' : ''}</small></button>` }).join(''));
   $('#holders').hidden = st.revealed || !hs.length;
   if (!st.revealed && all && holdingN === n && isAdmin()) doReveal();
   const sw = (st.swaps || []).at(-1); if (sw && sw.ts > lastSwap) { lastSwap = sw.ts; if (Date.now() - sw.ts < 10000) { toast(`${st.players[sw.a]?.nick} e ${st.players[sw.b]?.nick} trocaram de card!`); SFX.swap() } }
   if (st.revealed && mine) {
     const t = st.players[await myTarget()];
-    $('#mineB').innerHTML = t ? `${avatar(t)}<b>${esc(t.nick)}</b><small>seu amigo secreto</small>` : '<b>?</b><small>não consegui abrir seu card neste celular</small>';
+    setHTML($('#mineB'), t ? `${avatar(t)}<b>${esc(t.nick)}</b><small>seu amigo secreto</small>` : '<b>?</b><small>não consegui abrir seu card neste celular</small>');
     // primeira vez neste aparelho: cerimônia completa; depois, só o card virado
     if (t && !ls.get(rvKey(), 0)) { if (!rvBusy) ceremony(t, st.pulls[actor] + 1) }
-    else if (!rvBusy) setTimeout(() => mineEl.classList.add('flip'), 60);
+    else if (!rvBusy && !mineEl.classList.contains('flip')) setTimeout(() => mineEl.classList.add('flip'), 60);
   } else mineEl.classList.remove('flip');
 }
 const holdOn = id => { const h = holds[id]; return h && h.on && h.seq === st.draw?.seq && Date.now() - h.at < 4000 };
@@ -919,26 +928,23 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const rvKey = () => LK('rv:' + st.draw?.seq + ':' + actor);
 // camada de partículas: faíscas que convergem pro centro + confete com gravidade
 function fxLayer(cv) {
-  const ctx = cv.getContext('2d'), dpr = Math.min(2, devicePixelRatio || 1); let P = [], raf = 0;
+  const ctx = cv.getContext('2d'), dpr = Math.min(1.25, devicePixelRatio || 1); let P = [], raf = 0;
   const W = cv.width = cv.clientWidth * dpr, H = cv.height = cv.clientHeight * dpr, R = Math.random;
   const loop = () => {
-    ctx.clearRect(0, 0, W, H); P = P.filter(p => --p.life > 0);
-    for (const p of P) {
-      if (p.k === 's') {
-        p.x += (p.tx - p.x) * p.e; p.y += (p.ty - p.y) * p.e;
-        ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.min(1, p.life / 15); ctx.fillStyle = p.c;
-        ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill();
-      } else {
-        p.vy += .22 * dpr; p.vx *= .986; p.vy *= .986; p.x += p.vx + Math.sin(p.life / 9) * p.sw; p.y += p.vy; p.rot += p.vr;
-        ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = Math.min(1, p.life / 40);
-        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.scale(1, Math.cos(p.rot * 2)); ctx.fillStyle = p.c;
-        p.round ? (ctx.beginPath(), ctx.arc(0, 0, p.w / 2, 0, 7), ctx.fill()) : ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h); ctx.restore();
-      }
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H); P = P.filter(p => --p.life > 0);
+    ctx.globalCompositeOperation = 'lighter';
+    for (const p of P) if (p.k === 's') { p.x += (p.tx - p.x) * p.e; p.y += (p.ty - p.y) * p.e; ctx.globalAlpha = Math.min(1, p.life / 15); ctx.fillStyle = p.c; ctx.fillRect(p.x - p.r, p.y - p.r, p.r * 2, p.r * 2) }
+    ctx.globalCompositeOperation = 'source-over';
+    for (const p of P) if (p.k !== 's') {
+      p.vy += .22 * dpr; p.vx *= .986; p.vy *= .986; p.x += p.vx + Math.sin(p.life / 9) * p.sw; p.y += p.vy; p.rot += p.vr;
+      if (p.y > H + 40) { p.life = 0; continue }
+      const c = Math.cos(p.rot), sn = Math.sin(p.rot), k = Math.cos(p.rot * 2);
+      ctx.globalAlpha = Math.min(1, p.life / 40); ctx.fillStyle = p.c; ctx.setTransform(c, sn, -sn * k, c * k, p.x, p.y); ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
     }
-    ctx.globalAlpha = 1; raf = P.length ? requestAnimationFrame(loop) : 0;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; raf = P.length ? requestAnimationFrame(loop) : 0;
   };
   const go = () => { if (!raf) raf = requestAnimationFrame(loop) };
-  const bit = (x, y, vx, vy, c) => ({ k: 'c', x, y, vx, vy, c, w: (6 + R() * 7) * dpr, h: (9 + R() * 9) * dpr, rot: R() * 6, vr: (R() - .5) * .35, sw: R() * 1.2 * dpr, round: R() < .2, life: 170 + R() * 110 });
+  const bit = (x, y, vx, vy, c) => ({ k: 'c', x, y, vx, vy, c, w: (6 + R() * 7) * dpr, h: (9 + R() * 9) * dpr, rot: R() * 6, vr: (R() - .5) * .35, sw: R() * 1.2 * dpr, life: 170 + R() * 110 });
   return {
     burst(x, y, n, cs, pow = 1) { for (let i = 0; i < n; i++) { const a = R() * 7, v = (3 + R() * 13) * pow * dpr; P.push(bit(x * dpr, y * dpr, Math.cos(a) * v, Math.sin(a) * v - 5 * dpr, cs[i % cs.length])) } go() },
     cannon(x, y, dir, n, cs) { for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + dir * (.25 + R() * .45), v = (14 + R() * 10) * dpr; P.push(bit(x * dpr, y * dpr, Math.cos(a) * v, Math.sin(a) * v, cs[i % cs.length])) } go() },
@@ -971,7 +977,7 @@ async function ceremony(t, num) {
     rv.classList.remove('evo', 'alt'); rv.classList.add('on', 'shown', 'end'); flash.style.opacity = 0; halo.style.opacity = '';
     $('#mine').classList.add('flip');
   };
-  q('.rskip').onclick = () => { skip = true; SFX.cut(); SFX.scene(); finish(); const [x, y] = ctr(); fx.burst(x, y, 120, cs); SFX.boom(); SFX.fanfare(); SFX.pops(8, .8) };
+  q('.rskip').onclick = () => { skip = true; SFX.cut(); SFX.scene(); finish(); const [x, y] = ctr(); fx.burst(x, y, 100, cs); SFX.boom(); SFX.fanfare(); SFX.pops(8, .8) };
   q('[data-r=ok]').onclick = () => { fx.stop(); rvStop() };
   q('[data-r=again]').onclick = () => { fx.stop(); ceremony(t, num) };
   try {
@@ -980,13 +986,13 @@ async function ceremony(t, num) {
     await w(40); rv.classList.add('on'); buzz(30); SFX.drone(0); SFX.flyIn(); SFX.riser(5.9); SFX.spinTicks(.5, 3);
     card.animate([{ transform: 'translateY(60vh) scale(.4) rotateY(0)' }, { transform: 'translateY(0) scale(.9) rotateY(180deg)', offset: .25 }, { transform: 'scale(1.15) rotateY(2520deg)' }], { duration: 3000, easing: 'cubic-bezier(.45,0,.85,.55)', fill: 'forwards' });
     halo.animate([{ opacity: 0, transform: 'scale(.2)' }, { opacity: .85, transform: 'scale(1.35)' }], { duration: 3000, easing: 'ease-in', fill: 'forwards' });
-    for (let i = 0; i < 25; i++) { const [x, y] = ctr(); fx.spark(x, y, 4 + (i >> 2), cs); if (i % 3 === 0) SFX.sparkle(); if (i % 5 === 4) buzz(15 + i); await w(120) }
+    for (let i = 0; i < 25; i++) { const [x, y] = ctr(); fx.spark(x, y, 3 + (i >> 3), cs); if (i % 3 === 0) SFX.sparkle(); if (i % 5 === 4) buzz(15 + i); await w(120) }
     // 2) evolução: vira silhueta brilhante e pisca entre card e pessoa, acelerando
     rv.classList.add('evo'); buzz(60);
     stage.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.25)' }], { duration: 3000, easing: 'ease-in', fill: 'forwards' });
     let alt = false, k = 0;
     for (const ms of [480, 420, 360, 300, 250, 210, 180, 150, 125, 105, 90, 75, 65, 55, 50, 45, 40, 40, 40, 40]) {
-      alt = !alt; rv.classList.toggle('alt', alt); SFX.evo(k++, alt); const [x, y] = ctr(); fx.spark(x, y, 5, cs); await w(ms);
+      alt = !alt; rv.classList.toggle('alt', alt); SFX.evo(k++, alt); const [x, y] = ctr(); if (k % 2) fx.spark(x, y, 4, cs); await w(ms);
     }
     // 3) clarão branco… e a pessoa aparece
     flash.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, fill: 'forwards' }); buzz(120); SFX.boom();
@@ -994,11 +1000,11 @@ async function ceremony(t, num) {
     stage.getAnimations().forEach(a => a.cancel()); rv.classList.remove('evo', 'alt'); rv.classList.add('shown'); halo.getAnimations().forEach(a => a.cancel());
     flash.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 1100, easing: 'ease-out', fill: 'forwards' });
     pers.animate([{ transform: 'scale(1.9)' }, { transform: 'scale(.9)', offset: .55 }, { transform: 'scale(1.05)', offset: .8 }, { transform: 'scale(1)' }], { duration: 1000, easing: 'ease-out' });
-    const [x, y] = ctr(), r = rv.getBoundingClientRect(); fx.burst(x, y, 180, cs, 1.15); buzz([80, 60, 80, 60, 220]); SFX.fanfare(); SFX.pops(12, 1);
-    await w(280); SFX.pops(10, .5); fx.cannon(0, r.height, 1, 90, cs); fx.cannon(r.width, r.height, -1, 90, cs);
-    await w(500); fx.rain(140, cs);
+    const [x, y] = ctr(), r = rv.getBoundingClientRect(); fx.burst(x, y, 110, cs, 1.15); buzz([80, 60, 80, 60, 220]); SFX.fanfare(); SFX.pops(12, 1);
+    await w(280); SFX.pops(10, .5); fx.cannon(0, r.height, 1, 55, cs); fx.cannon(r.width, r.height, -1, 55, cs);
+    await w(500); fx.rain(80, cs);
     await w(900); finish();
-  } catch { const was = ended; finish(); if (!was && alive()) { const [x, y] = ctr(); fx.burst(x, y, 140, cs); fx.rain(80, cs); if (!skip) { SFX.fanfare(); SFX.pops(8, .8) } } }
+  } catch { const was = ended; finish(); if (!was && alive()) { const [x, y] = ctr(); fx.burst(x, y, 100, cs); fx.rain(60, cs); if (!skip) { SFX.fanfare(); SFX.pops(8, .8) } } }
 }
 
 /* ================= admin (?adm) ================= */

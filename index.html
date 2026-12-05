@@ -130,10 +130,10 @@ h3{font-size:13px;font-weight:400;color:var(--mute);text-transform:uppercase;let
 #draw[hidden]{display:none}
 #wheel{position:relative;width:min(86vw,520px,calc(100dvh - 300px));aspect-ratio:1;margin-top:-170px}
 @media(max-height:560px){#wheel{margin-top:-120px;width:min(70vw,calc(100dvh - 160px))}#mine{transform:scale(.6);transform-origin:bottom center}}
-#ring{position:absolute;inset:0;transform:rotate(var(--th,0rad))}
+#ring{position:absolute;inset:0;will-change:transform}
 @keyframes spin{to{transform:rotate(360deg)}}
 .cardx{position:absolute;left:50%;top:50%;width:74px;height:104px;margin:-52px 0 0 -37px;border-radius:10px;background:linear-gradient(135deg,var(--acc),#8a3ffc);border:3px solid #fff;box-shadow:0 6px 18px #0008,0 0 calc(var(--hf,0) * 34px) calc(var(--hf,0) * 6px) var(--acc);display:grid;place-items:center;font:800 34px var(--font);color:#fff;cursor:pointer;transition:transform .9s cubic-bezier(.3,.7,.3,1),opacity .9s,box-shadow .4s;text-shadow:0 2px 6px #0006}
-.cardx span{display:block;transform:rotate(calc(-1 * var(--th,0rad) - var(--a,0rad)));pointer-events:none}
+.cardx span{display:block;pointer-events:none}
 .cardx.gone{opacity:0;pointer-events:none}
 #mine{position:absolute;left:50%;bottom:max(24px,env(safe-area-inset-bottom));width:150px;height:210px;margin-left:-75px;perspective:900px}
 #mine .in{position:absolute;inset:0;transition:transform .9s;transform-style:preserve-3d}
@@ -180,22 +180,23 @@ h3{font-size:13px;font-weight:400;color:var(--mute);text-transform:uppercase;let
 #rv{position:absolute;inset:0;z-index:5;overflow:hidden;background:radial-gradient(circle at 50% 42%,#2a0a1c 0,#07020a 75%);opacity:0;transition:opacity .45s;touch-action:none;--c:#e0157a}
 #rv.on{opacity:1}
 #rv canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
-#rv .rays{position:absolute;left:50%;top:42%;width:240vmax;height:240vmax;margin:-120vmax 0 0 -120vmax;background:repeating-conic-gradient(#ffffff24 0 5deg,transparent 5deg 15deg);background:repeating-conic-gradient(color-mix(in srgb,var(--c) 55%,#fff) 0 5deg,transparent 5deg 15deg);-webkit-mask:radial-gradient(circle,#000 0,transparent 32%);mask:radial-gradient(circle,#000 0,transparent 32%);opacity:0;transition:opacity 1.5s;animation:spin 16s linear infinite}
+#rv .rays{position:absolute;left:50%;top:42%;width:140vmax;height:140vmax;margin:-70vmax 0 0 -70vmax;will-change:transform;background:repeating-conic-gradient(#ffffff24 0 5deg,transparent 5deg 15deg);background:repeating-conic-gradient(color-mix(in srgb,var(--c) 55%,#fff) 0 5deg,transparent 5deg 15deg);-webkit-mask:radial-gradient(circle,#000 0,transparent 55%);mask:radial-gradient(circle,#000 0,transparent 55%);opacity:0;transition:opacity 1.5s;animation:spin 16s linear infinite}
 #rv.on .rays{opacity:.25}#rv.evo .rays{opacity:.6;animation-duration:3s}#rv.shown .rays{opacity:.5;animation-duration:24s}
-#rv .halo{position:absolute;left:50%;top:42%;width:360px;height:360px;margin:-180px;border-radius:50%;background:radial-gradient(circle,var(--c) 0,color-mix(in srgb,var(--c) 70%,transparent) 30%,transparent 68%);opacity:0;pointer-events:none}
+#rv .halo{position:absolute;left:50%;top:42%;width:360px;height:360px;margin:-180px;border-radius:50%;background:radial-gradient(circle,var(--c) 0,color-mix(in srgb,var(--c) 70%,transparent) 30%,transparent 68%);opacity:0;pointer-events:none;will-change:transform,opacity}
 #rv.shown .halo{background:radial-gradient(circle,#fff 0,var(--c) 26%,transparent 68%)}
 #rv.shown .halo{animation:breathe 2.4s ease-in-out infinite}
 @keyframes breathe{0%,100%{transform:scale(1.3);opacity:.75}50%{transform:scale(1.55);opacity:1}}
-#rv .stage{position:absolute;left:50%;top:42%;width:0;height:0;perspective:1000px;z-index:2}
-#rv .rcard{position:absolute;width:160px;height:224px;left:-80px;top:-112px;transform-style:preserve-3d}
+#rv .stage{position:absolute;left:50%;top:42%;width:0;height:0;perspective:1000px;z-index:2;will-change:transform}
+#rv .rcard{position:absolute;width:160px;height:224px;left:-80px;top:-112px;transform-style:preserve-3d;will-change:transform}
 #rv .rcard>div{position:absolute;inset:0;border-radius:16px;border:5px solid #fff;background:linear-gradient(135deg,var(--acc),#8a3ffc);display:grid;place-items:center;font:800 84px var(--font);color:#fff;text-shadow:0 4px 14px #0007;box-shadow:0 0 40px var(--c),0 0 100px #fff4;backface-visibility:hidden;-webkit-backface-visibility:hidden}
 #rv .rcard .bk{transform:rotateY(180deg);background:linear-gradient(135deg,#8a3ffc,var(--acc));font-size:110px}
-#rv .rp{position:absolute;width:200px;height:200px;left:-100px;top:-100px;opacity:0}
+#rv .rp{position:absolute;width:200px;height:200px;left:-100px;top:-100px;opacity:0;will-change:transform,opacity}
 #rv .rp .av{width:100%;height:100%;font:800 88px var(--font);border:6px solid #fff;box-shadow:0 0 50px var(--c),0 0 120px var(--c);color:#fff;background:var(--c)}
-#rv.evo .rcard,#rv.evo .rp{filter:brightness(0) invert(1) drop-shadow(0 0 16px #fff) drop-shadow(0 0 40px var(--c))}
+#rv.evo .rcard>div{background:#fff;color:transparent;text-shadow:none;box-shadow:0 0 30px #fff,0 0 70px var(--c)}
+#rv.evo .rp .av{background:#fff;color:transparent;border-color:#fff;box-shadow:0 0 30px #fff,0 0 70px var(--c)}#rv.evo .rp img.av{filter:brightness(0) invert(1)}
 #rv.evo.alt .rcard{opacity:0}#rv.evo.alt .rp{opacity:1}
 #rv.shown .rcard{opacity:0}#rv.shown .rp{opacity:1}
-#rv .flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:4}
+#rv .flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:4;will-change:opacity}
 #rv .rtxt{position:absolute;top:calc(42% + 128px);left:16px;right:16px;text-align:center;color:#fff;opacity:0;transform:translateY(24px) scale(.9);transition:opacity .7s .35s,transform .9s .35s cubic-bezier(.2,1.4,.4,1);z-index:2}
 #rv .rtxt small{display:block;font:700 14px var(--font);letter-spacing:.14em;text-transform:uppercase;opacity:.85}
 #rv .rtxt b{display:block;font:900 clamp(36px,11vw,64px)/1.1 var(--font);margin-top:4px;text-shadow:0 0 18px var(--c),0 0 42px var(--c),0 3px 0 #0006;overflow-wrap:anywhere}
@@ -255,5 +256,5 @@ h3{font-size:13px;font-weight:400;color:var(--mute);text-transform:uppercase;let
 <div id="draw" hidden><div id="drawMsg"></div><div id="holders" hidden></div><button class="x" id="drawClose" aria-label="Fechar sorteio">×</button><button id="drawMute" aria-label="Desligar som">🔊</button>
  <div id="wheel"><div id="ring"></div><button id="hold">Revelar<small>segure</small></button></div>
  <div id="mine" hidden><div class="in"><div class="f">?</div><div class="b" id="mineB"></div></div></div></div>
-<script type="module" src="app.js?v=13"></script>
+<script type="module" src="app.js?v=14"></script>
 </body></html>
