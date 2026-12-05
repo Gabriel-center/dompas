@@ -110,20 +110,44 @@ map.addEventListener('wheel', e => {
 const ptrs = new Map(); let moved = 0, pinch = 0, g0 = null;
 function gesture() { const r = map.getBoundingClientRect(), [a, b] = [...ptrs.values()]; return { cx: (a.x + b.x) / 2 - r.left, cy: (a.y + b.y) / 2 - r.top, d: Math.hypot(a.x - b.x, a.y - b.y), ang: Math.atan2(b.y - a.y, b.x - a.x) } }
 map.addEventListener('pointerdown', e => {
-  if (e.target.closest('button,#card,#top')) return; map.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (ptrs.size === 1) { moved = 0; pinch = 0 } if (ptrs.size === 2) { const g = gesture(); g0 = { ...g, S, R, q: toStage(g.cx, g.cy) }; pinch = 1 }
+  if (e.target.closest('button,#card,#top')) return; try { map.setPointerCapture(e.pointerId) } catch { } ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (ptrs.size === 1) { moved = 0; pinch = 0; const x = e.clientX, y = e.clientY; clearTimeout(lpT); lpT = setTimeout(() => { if (ptrs.size === 1 && moved < 10 && !pinch) radialOpen(x, y) }, 450) }
+  if (ptrs.size === 2) { clearTimeout(lpT); const g = gesture(); g0 = { ...g, S, R, q: toStage(g.cx, g.cy) }; pinch = 1 }
 });
+// segurar o dedo no mapa: roda de opções (pra cima = estou aqui, pra baixo = rota até aqui)
+let lpT = 0, radial = null;
+function mapPoint(cx, cy) { const r = map.getBoundingClientRect(), u = UPP[floor], [sx, sy] = toStage(cx - r.left, cy - r.top); return { f: floor, x: Math.round(sx * u), y: Math.round(sy * u) } }
+function radialOpen(x, y) {
+  const pt = mapPoint(x, y), s = storeAt(pt), p = s ? place(s) : { ...pt, n: 'Ponto no mapa' };
+  const el = document.createElement('div'); el.id = 'radial'; el.style.left = x + 'px'; el.style.top = y + 'px';
+  el.innerHTML = `<b class="ro up">📍 Estou aqui</b><b class="ro dn">🧭 Rota até aqui</b><i class="rc"></i><small>${esc(p.n)}</small>`;
+  document.body.appendChild(el); radial = { x, y, p, el, pick: null }; navigator.vibrate?.(15);
+}
+function radialMove(cx, cy) {
+  const dy = cy - radial.y, pick = Math.abs(cx - radial.x) < 90 ? dy < -36 ? 'up' : dy > 36 ? 'dn' : null : null;
+  radial.el.querySelector('.rc').style.transform = `translate(${Math.max(-50, Math.min(50, cx - radial.x))}px,${Math.max(-34, Math.min(34, dy))}px)`;
+  if (pick !== radial.pick) { radial.pick = pick; radial.el.querySelectorAll('.ro').forEach(b => b.classList.toggle('on', b.classList.contains(pick))); if (pick) navigator.vibrate?.(8) }
+}
+function radialEnd(go) {
+  const { p, pick, el } = radial; radial = null; el.remove(); if (!go || !pick) return;
+  if (pick === 'up') { if (!room) { toast('Entre numa sala primeiro.'); return } send('pos', { f: p.f, x: p.x, y: p.y, loja: p.n }); toast('Marcado: você está em ' + p.n) }
+  else routeTo(p);
+}
 map.addEventListener('pointermove', e => {
-  if (!ptrs.has(e.pointerId)) return; const p = ptrs.get(e.pointerId), dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+  if (!ptrs.has(e.pointerId)) return;
+  if (radial) { radialMove(e.clientX, e.clientY); return }
+  const p = ptrs.get(e.pointerId), dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
   if (ptrs.size === 2 && g0) { const g = gesture(); S = Math.max(.08, Math.min(8, g0.S * g.d / g0.d)); let dr = g.ang - g0.ang; if (!g0.rot) { if (Math.abs(dr) > .2) { g0.rot = 1; g0.ang = g.ang } dr = 0 } R = g0.R + dr; anchor(g0.q, g.cx, g.cy); moved = 99; apply(); return }
   if (pinch) return; moved += Math.abs(dx) + Math.abs(dy); TX += dx; TY += dy; apply();
 });
-function lift(e) { const had = ptrs.has(e.pointerId); ptrs.delete(e.pointerId); if (ptrs.size < 2) g0 = null; return had }
+function lift(e) { clearTimeout(lpT); const had = ptrs.has(e.pointerId); ptrs.delete(e.pointerId); if (ptrs.size < 2) g0 = null; if (radial && e.type === 'pointercancel') radialEnd(false); return had }
 map.addEventListener('pointerup', e => {
+  if (radial) { lift(e); radialEnd(true); return }
   if (!lift(e) || moved > 6 || pinch || e.target.closest('button')) return;
   const r = map.getBoundingClientRect(), u = UPP[floor], [sx, sy] = toStage(e.clientX - r.left, e.clientY - r.top); onTap({ f: floor, x: Math.round(sx * u), y: Math.round(sy * u) });
 });
 map.addEventListener('pointercancel', lift);
+map.addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('resize', () => D && apply());
 
 // desenho
@@ -321,7 +345,7 @@ const online = {}, holds = {};
 let st = fresh();
 function fresh() { return { players: {}, meets: {}, fase: 'chegada', ponto: null, timer: null, draw: null, pulls: {}, revealed: false, reveal: null, trocas: {}, swaps: [], chat: [], pedidos: [], expelled: {} } }
 // versões: suba VER (e version.txt) a cada atualização; suba MIN_VER quando o formato do jogo mudar
-const VER = 6, MIN_VER = 6;
+const VER = 7, MIN_VER = 6;
 const GAME_EV = new Set(['fase', 'ponto', 'timer', 'sorteio', 'puxar', 'soltar', 'trocar', 'revelado', 'chegou', 'status', 'indo', 'reset']);
 function newVersion() { if (sessionStorage.getItem('dp:reloaded') == VER) return; sessionStorage.setItem('dp:reloaded', VER); toast('Nova versão do app, atualizando…'); setTimeout(() => location.reload(), 1200) }
 setInterval(() => fetch('version.txt?' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => { if (+t > VER) newVersion() }).catch(() => {}), 60000);
@@ -764,7 +788,7 @@ fetch('data.json').then(r => r.json()).then(async d => {
   const r = parseHash(); if (!r) { $('#status').textContent = 'Sem sala aberta.'; landing(); return }
   await openRoom(r);
   if (ADM && !isAdmin()) toast('Este aparelho não tem a chave de admin desta sala.');
-  if (isAdmin() && !st.ponto) { const k = D.pois.find(p => p.n === 'KINOPLEX'); if (k) setTimeout(() => !st.ponto && send('ponto', { f: k.f, x: k.x, y: k.y, n: 'Kinoplex' }, null), 5000) }
+  if (isAdmin() && !st.ponto) { const k = D.pois.find(p => p.n === 'Cabine de Fotos'); if (k) setTimeout(() => !st.ponto && send('ponto', { f: k.f, x: k.x, y: k.y, n: 'Cabine de Fotos' }, null), 5000) }
   render();
 }).catch(e => { console.error(e); $('#status').textContent = 'Não consegui carregar o mapa.' });
 addEventListener('hashchange', () => location.reload());

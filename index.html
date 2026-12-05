@@ -132,6 +132,14 @@ h3{font-size:18px;margin-top:20px}
 .hd.eu{border-color:#fff}.hd.ele{border-color:#ffb800;background:#ffb80033;animation:pulse 1s infinite alternate}
 @keyframes pulse{to{transform:scale(1.07)}}
 #mine{touch-action:none;cursor:grab}.cardx{touch-action:none}
+#radial{position:fixed;z-index:20;width:0;height:0;pointer-events:none}
+#radial::before{content:"";position:absolute;left:-95px;top:-95px;width:190px;height:190px;border-radius:50%;background:#0008;backdrop-filter:blur(2px);animation:rin .15s ease-out}
+@keyframes rin{from{transform:scale(.4);opacity:0}}
+#radial .ro{position:absolute;left:0;transform:translate(-50%,-50%);white-space:nowrap;background:var(--panel);color:var(--ink);padding:8px 12px;border-radius:20px;font:700 14px Inter,sans-serif;box-shadow:0 4px 14px #0006;transition:transform .12s,background .12s}
+#radial .up{top:-62px}#radial .dn{top:62px}
+#radial .ro.on{background:var(--acc);color:#fff;transform:translate(-50%,-50%) scale(1.15)}
+#radial .rc{position:absolute;left:-14px;top:-14px;width:28px;height:28px;border-radius:50%;background:#fff;border:3px solid var(--acc)}
+#radial small{position:absolute;left:0;top:112px;transform:translateX(-50%);white-space:nowrap;background:#000a;color:#fff;padding:3px 8px;border-radius:8px;font-size:12px}
 .badge{background:var(--acc);color:#fff;border-radius:9px;padding:0 6px;font-size:11px}
 @media(prefers-reduced-motion:reduce){#ring{animation:none}.cardx,#mine .in{transition:none}}
 </style></head><body>
@@ -161,5 +169,5 @@ h3{font-size:18px;margin-top:20px}
 <div id="draw" hidden><div id="drawMsg"></div><div id="holders" hidden></div><button class="x" id="drawClose" aria-label="Fechar sorteio">×</button>
  <div id="wheel"><div id="ring"></div><button id="hold">Revelar<small>segure</small></button></div>
  <div id="mine" hidden><div class="in"><div class="f">?</div><div class="b" id="mineB"></div></div></div></div>
-<script type="module" src="app.js?v=6"></script>
+<script type="module" src="app.js?v=7"></script>
 </body></html>
