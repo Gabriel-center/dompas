@@ -95,7 +95,10 @@ function setFloor(f, keep) {
   hiCat(); lastS = 0; if (!keep) fit(); else apply();
 }
 $('#floors').onclick = e => { const b = e.target.closest('[data-f]'); if (b) setFloor(+b.dataset.f) };
-$('#zi').onclick = () => zoomAt(1.4, ...mid());
+{ const fsb = $('#fs'), de = document.documentElement, req = de.requestFullscreen || de.webkitRequestFullscreen;
+  if (!req) fsb.hidden = true;
+  else fsb.onclick = () => (document.fullscreenElement || document.webkitFullscreenElement) ? (document.exitFullscreen || document.webkitExitFullscreen).call(document) : req.call(de).catch?.(() => {}); }
+$('#zi').onclick =() => zoomAt(1.4, ...mid());
 $('#zo').onclick = () => zoomAt(1 / 1.4, ...mid());
 $('#north').onclick = () => { const [cx, cy] = mid(), q = toStage(cx, cy); R = 0; anchor(q, cx, cy); stage.classList.add('anim'); apply(); setTimeout(() => stage.classList.remove('anim'), 400) };
 map.addEventListener('wheel', e => {
@@ -134,7 +137,7 @@ function pin(p, col, label, big, ring) {
 function draw() {
   if (!D) return; let s = '';
   const me = st.players[actor];
-  for (const id of liveIds()) { const p = st.players[id]; if (p.pos && p.indo) { const r = path(p.pos, p.indo); if (r) for (const g of segs(r)) if (g[0].f === floor) s += poly(g, okColor(p.cor), 3, 1) } }
+  for (const id of liveIds()) { const p = st.players[id]; if (p.pos && p.indo) { const r = path(p.pos, p.indo); if (r) for (const g of segs(r)) if (g[0].f === floor) s += poly(g, colorOf(p), 3, 1) } }
   if (route) for (const g of segs(route)) if (g[0].f === floor) s += poly(g, '#e0157a', 6);
   if (route && route.pts.some(p => p.f !== floor)) for (const t of D.trans) if (t.f === floor) s += pin(t, '#555', 'Escada');
   if (st.ponto && st.ponto.f === floor) s += pin(st.ponto, '#0f8a5f', '★ ' + st.ponto.n, 1, 1);
@@ -143,7 +146,7 @@ function draw() {
   for (const id of liveIds()) {
     const p = st.players[id]; if (!p.pos || p.pos.f !== floor) continue;
     const old = Date.now() - p.pos.t > 15 * 60000;
-    s += pin(p.pos, old ? '#9aa0a6' : okColor(p.cor), (p.nick || '?') + (id === actor ? ' (você)' : '') + ' · ' + ago(p.pos.t), 1, id === actor);
+    s += pin(p.pos, old ? '#9aa0a6' : colorOf(p), (p.nick || '?') + (id === actor ? ' (você)' : '') + ' · ' + ago(p.pos.t), 1, id === actor);
   }
   if (pendingPick && pendingPick.f === floor) s += pin(pendingPick, '#0f8a5f', 'Aqui');
   $('#dyn').innerHTML = s;
@@ -152,10 +155,15 @@ function draw() {
   void me;
 }
 function labels() {
-  lbRaf = 0; const k = S / UPP[floor], fs = 11 / k; let s = '';
-  for (const p of D.pois) {
-    if (p.f !== floor || !p.p) continue; const hot = catSel && p.g === catSel;
+  lbRaf = 0; const k = S / UPP[floor], fs = 11 / k; let s = ''; const boxes = [];
+  const list = D.pois.filter(p => p.f === floor && p.p).sort((a, b) => ((catSel && b.g === catSel) - (catSel && a.g === catSel)) || b.bw * b.bh - a.bw * a.bh);
+  for (const p of list) {
+    const hot = catSel && p.g === catSel;
+    if (catSel && !hot) continue; // com categoria: só os nomes dela
     if (!hot && (p.bw * k < p.n.length * 6.2 + 6 || p.bh * k < 14)) continue;
+    const w = (p.n.length * 6.6 + 6) / k / 2, h = 9 / k; // não deixa nomes se sobreporem
+    if (boxes.some(b => Math.abs(b[0] - p.x) < w + b[2] && Math.abs(b[1] - p.y) < h + b[3])) continue;
+    boxes.push([p.x, p.y, w, h]);
     s += `<text x="${p.x}" y="${p.y}"${up(p.x, p.y)}${hot ? ' class="hot"' : ''} style="font-size:${fs}px;stroke-width:${3 / k}px">${esc(p.n)}</text>`;
   }
   $('#labels').innerHTML = s;
@@ -262,7 +270,7 @@ setSheet(1); addEventListener('resize', () => setSheet(shIdx));
   const end = () => { if (y0 == null) return; y0 = null; sheet.classList.remove('drag'); if (!dragged) { setSheet((shIdx + 1) % 3); return } const s = SNAP(); let bi = 0; s.forEach((v, i) => { if (Math.abs(v - shPx) < Math.abs(s[bi] - shPx)) bi = i }); setSheet(bi) };
   for (const el of [$('#grab'), sheet.querySelector('header')]) { el.addEventListener('pointerdown', e => { el.setPointerCapture(e.pointerId); down(e) }); el.addEventListener('pointermove', move); el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end) }
 }
-function tab(t) { for (const x of document.querySelectorAll('nav button')) x.classList.toggle('on', x.dataset.t === t); for (const x of document.querySelectorAll('.tab')) x.classList.toggle('on', x.id === 't-' + t); if (innerWidth <= 760 && shIdx === 0) setSheet(1) }
+function tab(t) { for (const x of document.querySelectorAll('nav button')) x.classList.toggle('on', x.dataset.t === t); for (const x of document.querySelectorAll('.tab')) x.classList.toggle('on', x.id === 't-' + t); if (innerWidth <= 760 && shIdx === 0) setSheet(1); if (t === 'chat' && room) { chatN = -1; renderChat() } }
 $('#nav').onclick = e => { const b = e.target.closest('button'); if (b) tab(b.dataset.t) };
 
 /* ================= sala (relays Nostr, conteúdo criptografado) ================= */
@@ -311,8 +319,8 @@ function beat() { if (room) sendEph('on', {}, null) }
 const events = new Map(); let loaded = false;
 const online = {}, holds = {};
 let st = fresh();
-function fresh() { return { players: {}, meets: {}, fase: 'chegada', ponto: null, timer: null, draw: null, pulls: {}, revealed: false, pedidos: [], expelled: {} } }
-const ADMIN_ONLY = new Set(['fase', 'ponto', 'timer', 'sorteio', 'expulsar', 'bot', 'reset']);
+function fresh() { return { players: {}, meets: {}, fase: 'chegada', ponto: null, timer: null, draw: null, pulls: {}, revealed: false, reveal: null, trocas: {}, swaps: [], chat: [], pedidos: [], expelled: {} } }
+const ADMIN_ONLY = new Set(['fase', 'ponto', 'timer', 'sorteio', 'expulsar', 'bot', 'reset', 'revelado']);
 async function onEvent(ev) {
   if (events.has(ev.id) || !verifyEvent(ev)) return;
   let m; try { m = await dec(ev.content) } catch { return }
@@ -345,11 +353,19 @@ function reduce() {
       case 'fase': if (['chegada', 'sorteio', 'compras', 'reencontro'].includes(d.fase)) s.fase = d.fase; break;
       case 'ponto': s.ponto = typeof d.x === 'number' ? { f: d.f | 0, x: d.x, y: d.y, n: String(d.n || 'Ponto').slice(0, 60) } : null; break;
       case 'timer': s.timer = { start: +d.start, dur: +d.dur, paused: d.paused ? +d.paused : 0 }; break;
-      case 'sorteio': s.draw = d; s.pulls = {}; s.revealed = false; break;
-      case 'puxar': if (s.draw && d.seq === s.draw.seq && s.draw.ids.includes(who) && !s.pulls[who] && !Object.values(s.pulls).includes(d.card)) s.pulls[who] = d.card; break;
-      case 'revelado': if (s.draw && d.seq === s.draw.seq) s.revealed = true; break;
+      case 'sorteio': s.draw = d; s.pulls = {}; s.revealed = false; s.reveal = null; s.trocas = {}; break;
+      case 'puxar': // pegar um card livre (se já tinha um, devolve o antigo)
+        if (s.draw && !s.revealed && d.seq === s.draw.seq && s.draw.ids.includes(who) && d.card >= 0 && d.card < s.draw.ids.length && !Object.values(s.pulls).includes(d.card)) { s.pulls[who] = d.card; delete s.trocas[who] } break;
+      case 'soltar': if (s.draw && !s.revealed && d.seq === s.draw.seq) { delete s.pulls[who]; delete s.trocas[who] } break;
+      case 'trocar': { // troca acontece quando os dois pedem um pro outro
+        if (!s.draw || s.revealed || d.seq !== s.draw.seq || s.pulls[who] == null) break;
+        const o = d.com; if (!o || s.pulls[o] == null || o === who) { delete s.trocas[who]; break }
+        if (s.trocas[o] === who) { [s.pulls[who], s.pulls[o]] = [s.pulls[o], s.pulls[who]]; delete s.trocas[o]; delete s.trocas[who]; s.swaps.push({ a: who, b: o, ts }) } else s.trocas[who] = o;
+        break }
+      case 'revelado': if (s.draw && d.seq === s.draw.seq && d.pairs) { s.revealed = true; s.reveal = d } break;
+      case 'chat': { const m = String(d.m || '').trim().slice(0, 500); if (m) (s.chat ??= []).push({ who, m, ts }); break }
       case 'expulsar': s.expelled[d.id] = true; break;
-      case 'reset': s.fase = 'chegada'; s.draw = null; s.pulls = {}; s.revealed = false; s.timer = null; s.meets = {}; for (const p of Object.values(s.players)) { p.chegou = 0; p.status = ''; p.indo = null } break;
+      case 'reset': s.fase = 'chegada'; s.draw = null; s.pulls = {}; s.revealed = false; s.reveal = null; s.trocas = {}; s.timer = null; s.meets = {}; for (const p of Object.values(s.players)) { p.chegou = 0; p.status = ''; p.indo = null } break;
     }
   }
   st = s;
@@ -372,26 +388,41 @@ async function aesFrom(privJwk, pubJwk, use) {
 async function doDraw() {
   const ids = liveIds().filter(id => st.players[id].ecdh);
   if (ids.length < 3) { toast('Precisa de pelo menos 3 pessoas com perfil pra sortear.'); return }
-  let tg; do { tg = [...ids].sort(() => Math.random() - .5) } while (tg.some((t, i) => t === ids[i]));
+  // cada card esconde uma pessoa; o conteúdo fica só no aparelho do admin até a revelação
+  const seq = Date.now(), cards = [...ids].sort(() => Math.random() - .5);
+  ls.set(LK('cards:' + seq), cards);
+  await send('sorteio', { seq, ids }, null);
+  await send('fase', { fase: 'sorteio' }, null);
+}
+// admin: na revelação, cada um recebe (criptografado) quem está no card que segura; ninguém tira a si mesmo
+let revealing = 0;
+async function doReveal() {
+  const d = st.draw; if (!isAdmin() || !d || st.revealed || revealing === d.seq) return; revealing = d.seq;
+  const cards = ls.get(LK('cards:' + d.seq), null); if (!cards) { toast('Este aparelho não tem as cartas deste sorteio. Sorteie de novo.'); return }
+  const hs = d.ids, alvo = Object.fromEntries(hs.map(h => [h, cards[st.pulls[h]]]));
+  for (let k = 0; k < 50 && hs.some(h => alvo[h] === h); k++) // conserta quem tirou a si mesmo trocando com alguém
+    for (const h of hs) if (alvo[h] === h) { const o = hs.find(x => x !== h && alvo[x] !== h && alvo[h] !== x); if (o) [alvo[h], alvo[o]] = [alvo[o], alvo[h]] }
   const kp = await crypto.subtle.generateKey(EC, true, ['deriveKey']), priv = await crypto.subtle.exportKey('jwk', kp.privateKey), eph = await crypto.subtle.exportKey('jwk', kp.publicKey);
   const pairs = {};
-  for (let i = 0; i < ids.length; i++) {
-    const key = await aesFrom(priv, st.players[ids[i]].ecdh, 'encrypt'), iv = crypto.getRandomValues(new Uint8Array(12));
-    pairs[ids[i]] = b64(iv) + '.' + b64(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify({ alvo: tg[i] }))));
+  for (const h of hs) {
+    const key = await aesFrom(priv, st.players[h].ecdh, 'encrypt'), iv = crypto.getRandomValues(new Uint8Array(12));
+    pairs[h] = b64(iv) + '.' + b64(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify({ alvo: alvo[h] }))));
   }
-  await send('sorteio', { seq: Date.now(), eph, pairs, ids }, null);
-  await send('fase', { fase: 'sorteio' }, null);
+  await send('revelado', { seq: d.seq, eph, pairs }, null);
 }
 const targetCache = {};
 async function myTarget(id = actor) {
-  const d = st.draw; if (!d || !d.pairs[id]) return null; const ck = d.seq + ':' + id; if (ck in targetCache) return targetCache[ck];
+  const d = st.reveal; if (!d || !d.pairs[id]) return null; const ck = d.seq + ':' + id; if (ck in targetCache) return targetCache[ck];
   const j = ls.get(LK('ecdh:' + id), null); if (!j) return targetCache[ck] = null;
   try { const key = await aesFrom(j.priv, d.eph, 'decrypt'), [iv, ct] = d.pairs[id].split('.'); const r = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(iv) }, key, unb64(ct)))); return targetCache[ck] = r.alvo }
   catch { return targetCache[ck] = null }
 }
 
 /* ================= perfil e entrada ================= */
-function avatar(p, cls = 'av') { const f = okPhoto(p?.foto); return f ? `<img class="${cls}" style="--c:${okColor(p.cor)}" src="${f}" alt="">` : `<span class="${cls}" style="--c:${okColor(p?.cor)}">${esc((p?.nick || '?')[0].toUpperCase())}</span>` }
+// cor de cada um: a escolhida pela pessoa, ou a que VOCÊ escolheu pra ela (só no seu aparelho)
+function colorOf(p) { return okColor((room && p?.id && ls.get(LK('cor:' + p.id), '')) || p?.cor) }
+function theme(c) { c = okColor(c); const r = document.documentElement.style; r.setProperty('--acc', c); r.setProperty('--acc2', `light-dark(color-mix(in srgb,${c} 14%,#fff),color-mix(in srgb,${c} 30%,#000))`); document.querySelector('meta[name=theme-color]').content = c }
+function avatar(p, cls = 'av') { const f = okPhoto(p?.foto); return f ? `<img class="${cls}" style="--c:${colorOf(p)}" src="${f}" alt="">` : `<span class="${cls}" style="--c:${colorOf(p)}">${esc((p?.nick || '?')[0].toUpperCase())}</span>` }
 function modal(html) { $('#mbody').innerHTML = html; $('#modal').hidden = false } function closeModal() { $('#modal').hidden = true }
 async function photoFrom(file) {
   const bm = await createImageBitmap(file), c = document.createElement('canvas'); c.width = c.height = 112; const s = Math.min(bm.width, bm.height);
@@ -399,16 +430,19 @@ async function photoFrom(file) {
 }
 function profileModal() {
   const me = st.players[myPub] || {}; let foto = me.foto || ls.get(LK('foto'), '');
+  let pcor = me.cor && me.cor !== '#888' ? me.cor : COLORS[Math.random() * COLORS.length | 0];
   modal(`<h2>Quem é você?</h2><p class="note" style="margin-top:4px">Seu nome e foto aparecem pra galera e no sorteio.</p>
   <label for="pn">Apelido</label><input id="pn" maxlength="20" value="${esc(me.nick || ls.get(LK('nick'), ''))}" placeholder="Ex.: Bia">
   <label>Foto</label><div class="row"><span id="photoPrev">${avatar({ foto, nick: me.nick, cor: me.cor })}</span><label class="btn sec" style="margin:0;display:grid;place-items:center;color:var(--ink)">Escolher foto<input id="pf" type="file" accept="image/*" capture="user" hidden></label></div>
+  <label>Sua cor (tema do app e seu pino no mapa)</label><div class="row" id="pcor">${COLORS.map(c => `<button type="button" class="sw${c === pcor ? ' on' : ''}" data-c="${c}" style="--c:${c}" aria-label="Cor ${c}"></button>`).join('')}<input type="color" id="pcx" value="${pcor}" aria-label="Outra cor"></div>
   <div class="row" style="margin-top:18px"><button class="btn" id="psave">Entrar</button></div>`);
+  const pick = c => { pcor = okColor(c); theme(pcor); $('#pcor').querySelectorAll('.sw').forEach(b => b.classList.toggle('on', b.dataset.c === pcor)) };
+  $('#pcor').onclick = e => { const b = e.target.closest('.sw'); if (b) pick(b.dataset.c) }; $('#pcx').oninput = e => pick(e.target.value);
   $('#pf').onchange = async e => { const f = e.target.files[0]; if (!f) return; foto = await photoFrom(f); $('#photoPrev').innerHTML = avatar({ foto, nick: $('#pn').value, cor: me.cor }) };
   $('#psave').onclick = async () => {
     const nick = $('#pn').value.trim(); if (!nick) { $('#pn').focus(); return }
     ls.set(LK('nick'), nick); ls.set(LK('foto'), foto); const j = await ecdhKeys(myPub);
-    const cor = me.cor && me.cor !== '#888' ? me.cor : COLORS[Object.keys(st.players).length % COLORS.length];
-    await send('perfil', { nick, cor, foto, ecdh: j.pub }, null); closeModal(); render();
+    await send('perfil', { nick, cor: pcor, foto, ecdh: j.pub }, null); closeModal(); render();
     if (!st.players[myPub]?.pos) askWhere('Que loja você está vendo agora?');
   };
 }
@@ -464,12 +498,29 @@ async function proximity() {
 }
 async function render() {
   if (!D || !room) return;
-  await proximity(); banner(); renderJogo(); renderGrupo(); if (isAdmin() && ADM) renderAdmin(); draw(); drawUpdate(); pedidosCheck();
+  await proximity(); banner(); renderJogo(); renderGrupo(); renderChat(); if (isAdmin() && ADM) renderAdmin(); draw(); drawUpdate(); pedidosCheck();
+  // abre o sorteio pra todo mundo quando o admin sortear (uma vez por sorteio)
+  if (loaded && st.fase === 'sorteio' && st.draw && !st.revealed && !drawOpen && autoDraw !== st.draw.seq && st.draw.ids.includes(actor)) { autoDraw = st.draw.seq; openDraw() }
   const me = st.players[myPub];
+  if ($('#modal').hidden) theme(st.players[actor]?.cor || me?.cor || '#e0157a');
   $('#status').textContent = !loaded ? 'Conectando à sala…' : !me?.nick ? 'Entre com seu nome pra participar.' : `${liveIds().length} na sala · fase: ${st.fase}`;
   if (loaded && !me?.nick && $('#modal').hidden && !profAsked) { profAsked = 1; profileModal() }
 }
-let profAsked = 0;
+let profAsked = 0, autoDraw = null, chatSeen = +localStorage.getItem('dp:chatSeen') || 0, chatN = -1;
+function renderChat() {
+  const box = $('#clist'), msgs = (st.chat || []).slice(-200), onTab = $('#t-chat').classList.contains('on');
+  if (msgs.length !== chatN) {
+    const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 60; chatN = msgs.length;
+    box.innerHTML = msgs.length ? msgs.map(c => { const p = st.players[c.who] || {}, mine = c.who === actor;
+      return `<li class="${mine ? 'me' : ''}">${mine ? '' : avatar(p)}<div><small>${mine ? '' : esc(p.nick || '?') + ' · '}${new Date(c.ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</small><p>${esc(c.m)}</p></div></li>` }).join('') : '<li class="note">Nenhuma mensagem ainda.</li>';
+    if (atEnd || onTab) box.scrollTop = box.scrollHeight;
+  }
+  const last = msgs.length ? msgs[msgs.length - 1].ts : 0;
+  if (onTab && last > chatSeen) { chatSeen = last; localStorage.setItem('dp:chatSeen', last) }
+  const unread = msgs.filter(c => c.ts > chatSeen && c.who !== actor).length;
+  $('nav [data-t=chat]').innerHTML = 'Chat' + (unread ? ` <b class="badge">${unread}</b>` : '');
+}
+$('#cform').onsubmit = e => { e.preventDefault(); const i = $('#cin'), m = i.value.trim(); if (!m || !room) return; i.value = ''; send('chat', { m }) };
 function renderJogo() {
   const me = st.players[actor] || {}, ids = liveIds(), el = $('#t-jogo'); let h = '';
   const ponto = st.ponto;
@@ -514,9 +565,10 @@ function renderGrupo() {
     const p = st.players[id], old = p.pos && Date.now() - p.pos.t > 15 * 60000;
     return `<li data-p="${esc(id)}">${avatar(p)}<span class="grow"><span class="on-dot${isOnline(id) ? ' y' : ''}"></span>${esc(p.nick)}${id === actor ? ' (você)' : ''}${p.bot ? ' · bot' : ''}${p.status === 'pronto' ? ' · pronto ✓' : ''}
     <small>${p.pos ? '📍 ' + esc(p.pos.loja || fname(p.pos.f)) + ' · <b' + (old ? ' style="color:var(--warn)"' : '') + '>atualizado ' + ago(p.pos.t) + '</b>' : 'sem localização'}${p.indo ? '<br>→ indo para ' + esc(p.indo.n) : ''}</small></span>
-    ${id !== actor ? `<button class="btn sm sec" data-ask="${esc(id)}">Pedir local</button>` : ''}</li>`
+    ${id !== actor ? `<input type="color" class="pc" data-pc="${esc(id)}" value="${colorOf(p)}" title="Mudar a cor dessa pessoa (só pra você)" aria-label="Cor de ${esc(p.nick)}"><button class="btn sm sec" data-ask="${esc(id)}">Pedir local</button>` : ''}</li>`
   }).join('')}</ul>`;
   $('#gWhere').onclick = () => askWhere('Que loja você está vendo?'); $('#gProf').onclick = profileModal;
+  $('#glist').querySelectorAll('[data-pc]').forEach(i => { i.onclick = e => e.stopPropagation(); i.onchange = () => { ls.set(LK('cor:' + i.dataset.pc), i.value); render() } });
   $('#glist').querySelectorAll('[data-ask]').forEach(b => b.onclick = e => { e.stopPropagation(); askLoc(b.dataset.ask) });
   $('#glist').querySelectorAll('li[data-p]').forEach(li => li.onclick = () => { const p = st.players[li.dataset.p]; if (p.pos) focus(p.pos); playerCard(li.dataset.p) });
   const ms = Object.entries(st.meets);
@@ -565,8 +617,14 @@ async function drawUpdate(force) {
   const humans = d.ids.filter(id => !st.players[id]?.bot), anyHold = humans.some(id => holdOn(id));
   const holdingN = d.ids.filter(id => st.players[id]?.bot ? anyHold || holdOn(id) : holdOn(id)).length;
   $('#hold').innerHTML = st.revealed ? 'Revelado!' : `Revelar<small>${all ? `${holdingN}/${n} segurando` : 'todos puxem primeiro'}</small>`;
-  $('#drawMsg').textContent = st.revealed ? 'Esse é o seu amigo secreto!' : !mine ? 'Toque num card pra puxar o seu' : all ? 'Todo mundo segura "Revelar" junto!' : `Esperando: ${d.ids.filter(id => st.pulls[id] == null).map(id => st.players[id]?.nick).join(', ')}`;
-  if (!st.revealed && all && holdingN === n && holding) send('revelado', { seq: d.seq }, null);
+  $('#drawMsg').textContent = st.revealed ? 'Esse é o seu amigo secreto!' : !mine ? 'Arraste um card pra baixo (ou toque) pra pegar' : all ? 'Todo mundo segura "Revelar" junto!' : `Esperando: ${d.ids.filter(id => st.pulls[id] == null).map(id => st.players[id]?.nick).join(', ')}`;
+  // quem está com card: toque pra propor troca
+  const hs = d.ids.filter(id => st.pulls[id] != null), pedem = Object.entries(st.trocas || {}).filter(([, b]) => b === actor).map(([a]) => a);
+  $('#holders').innerHTML = st.revealed ? '' : hs.map(id => { const p = st.players[id] || {}, me = id === actor, eu = st.trocas?.[actor] === id, ele = pedem.includes(id);
+    return `<button class="hd${eu ? ' eu' : ''}${ele ? ' ele' : ''}" data-h="${esc(id)}"${me || !mine ? ' disabled' : ''}>${avatar(p)}<small>${esc(me ? 'você' : p.nick || '?')}${ele ? '<br>quer trocar!' : eu ? '<br>pedido…' : ''}</small></button>` }).join('');
+  $('#holders').hidden = st.revealed || !hs.length;
+  if (!st.revealed && all && holdingN === n && isAdmin()) doReveal();
+  const sw = (st.swaps || []).at(-1); if (sw && sw.ts > lastSwap) { lastSwap = sw.ts; if (Date.now() - sw.ts < 10000) toast(`${st.players[sw.a]?.nick} e ${st.players[sw.b]?.nick} trocaram de card!`) }
   if (st.revealed && mine) {
     const t = st.players[await myTarget()];
     $('#mineB').innerHTML = t ? `${avatar(t)}<b>${esc(t.nick)}</b><small>seu amigo secreto</small>` : '<b>?</b><small>não consegui abrir seu card neste celular</small>';
@@ -574,7 +632,29 @@ async function drawUpdate(force) {
   } else mineEl.classList.remove('flip');
 }
 const holdOn = id => { const h = holds[id]; return h && h.on && h.seq === st.draw?.seq && Date.now() - h.at < 4000 };
-$('#ring').onclick = e => { const c = e.target.closest('.cardx'); if (!c || c.classList.contains('gone') || !st.draw || st.pulls[actor] != null) return; if (!st.draw.ids.includes(actor)) { toast('Você não está neste sorteio.'); return } send('puxar', { seq: st.draw.seq, card: +c.dataset.c }) };
+let lastSwap = Date.now();
+const canPlay = () => st.draw && !st.revealed && (st.draw.ids.includes(actor) || (toast('Você não está neste sorteio.'), false));
+const pegar = i => canPlay() && send('puxar', { seq: st.draw.seq, card: i });
+const soltar = () => canPlay() && st.pulls[actor] != null && send('soltar', { seq: st.draw.seq });
+$('#holders').onclick = e => { const b = e.target.closest('[data-h]'); if (!b || b.disabled || !canPlay()) return; const id = b.dataset.h; send('trocar', { seq: st.draw.seq, com: st.trocas?.[actor] === id ? null : id }) };
+// arrastar: card do círculo → embaixo = pegar (troca o seu se já tiver); seu card → círculo = devolver
+function dragCard(src, x0, y0, onDrop) {
+  const r = src.getBoundingClientRect(), g = src.cloneNode(true); g.className = (src.className + ' ghost').replace('gone', ''); g.removeAttribute('id');
+  Object.assign(g.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', margin: 0, transform: 'none', zIndex: 40, pointerEvents: 'none', transition: 'none' });
+  document.body.appendChild(g); src.style.visibility = 'hidden'; let moved = 0;
+  const mv = e => { const dx = e.clientX - x0, dy = e.clientY - y0; if (Math.hypot(dx, dy) > 8) moved = 1; g.style.transform = `translate(${dx}px,${dy}px) rotate(${dx / 12}deg) scale(1.08)` };
+  const up = e => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); g.remove(); src.style.visibility = ''; onDrop(moved, e.clientX, e.clientY) };
+  addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+}
+const wheelHit = (x, y) => { const w = $('#wheel').getBoundingClientRect(); return Math.hypot(x - (w.left + w.width / 2), y - (w.top + w.height / 2)) < w.width / 2 };
+$('#ring').addEventListener('pointerdown', e => {
+  const c = e.target.closest('.cardx'); if (!c || c.classList.contains('gone') || !st.draw || st.revealed) return; e.preventDefault();
+  dragCard(c, e.clientX, e.clientY, (moved, x, y) => { if (!moved || !wheelHit(x, y)) pegar(+c.dataset.c) });
+});
+$('#mine').addEventListener('pointerdown', e => {
+  if (!st.draw || st.revealed || st.pulls[actor] == null) return; e.preventDefault();
+  dragCard($('#mine'), e.clientX, e.clientY, (moved, x, y) => { if (moved ? wheelHit(x, y) : confirm('Devolver seu card pro círculo?')) soltar() });
+});
 function setHold(on) {
   if (holding === on) return; holding = on; $('#hold').classList.toggle('down', on); clearInterval(holdTimer);
   const ping = () => sendEph('hold', { on: holding, seq: st.draw?.seq }); ping(); if (on) holdTimer = setInterval(() => { ping(); drawUpdate() }, 1200);
