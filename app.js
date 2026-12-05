@@ -366,7 +366,7 @@ const online = {}, holds = {};
 let st = fresh();
 function fresh() { return { players: {}, meets: {}, fase: 'chegada', ponto: null, timer: null, draw: null, pulls: {}, revealed: false, reveal: null, trocas: {}, swaps: [], chat: [], pedidos: [], expelled: {} } }
 // versões: suba VER (e version.txt) a cada atualização; suba MIN_VER quando o formato do jogo mudar
-const VER = 15, MIN_VER = 6;
+const VER = 16, MIN_VER = 6;
 const GAME_EV = new Set(['fase', 'ponto', 'timer', 'sorteio', 'puxar', 'soltar', 'trocar', 'revelado', 'chegou', 'status', 'indo', 'reset']);
 function newVersion() { if (sessionStorage.getItem('dp:reloaded') == VER) return; sessionStorage.setItem('dp:reloaded', VER); toast('Nova versão do app, atualizando…'); setTimeout(() => location.reload(), 1200) }
 setInterval(() => fetch('version.txt?' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => { if (+t > VER) newVersion() }).catch(() => {}), 60000);
@@ -986,7 +986,8 @@ async function ceremony(t, num) {
     await w(40); rv.classList.add('on'); buzz(30); SFX.drone(0); SFX.flyIn(); SFX.riser(5.9);
     // sem giro: o card sobe, pulsa e treme cada vez mais forte enquanto o brilho cresce
     const kf = [{ transform: 'translateY(60vh) scale(.4)', offset: 0 }, { transform: 'translateY(0) scale(1)', offset: .2, easing: 'ease-in-out' }];
-    for (let i = 1; i <= 24; i++) { const k = i / 24, a = 2 + k * k * 14; kf.push({ transform: `translate(${(i % 2 ? 1 : -1) * a}px,${(i % 3 - 1) * a * .5}px) rotate(${(i % 2 ? -1 : 1) * k * 4}deg) scale(${1 + k * .15 + (i % 2) * .03 * k})`, offset: .2 + k * .8 }) }
+    for (let i = 1; i < 24; i++) { const k = i / 24, a = 2 + k * k * 14; kf.push({ transform: `translate(${(i % 2 ? 1 : -1) * a}px,${(i % 3 - 1) * a * .5}px) scale(${1 + k * .15 + (i % 2) * .03 * k})`, offset: .2 + k * .8 }) }
+    kf.push({ transform: 'translate(0,0) scale(1.15)', offset: 1 }); // termina reto e centralizado
     card.animate(kf, { duration: 3000, fill: 'forwards' });
     halo.animate([{ opacity: 0, transform: 'scale(.2)' }, { opacity: .85, transform: 'scale(1.35)' }], { duration: 3000, easing: 'ease-in', fill: 'forwards' });
     for (let i = 0; i < 25; i++) { const [x, y] = ctr(); fx.spark(x, y, 3 + (i >> 3), cs); if (i % 3 === 0) SFX.sparkle(); if (i % 5 === 4) buzz(15 + i); await w(120) }
