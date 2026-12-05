@@ -163,7 +163,10 @@ function pin(p, col, label, big, ring) {
 function draw() {
   if (!D) return; let s = '';
   const me = st.players[actor];
-  for (const id of liveIds()) { const p = st.players[id]; if (p.pos && p.indo) { const r = path(p.pos, p.indo); if (r) for (const g of segs(r)) if (g[0].f === floor) s += poly(g, colorOf(p), 3, 1) } }
+  // linha tracejada = para onde cada um disse que está indo ("Vou pra cá"); some quando a pessoa chega
+  for (const id of liveIds()) { const p = st.players[id]; if (id === actor || !p.pos || !p.indo || Date.now() - (p.indoT || 0) > 45 * 60000) continue; const r = path(p.pos, p.indo); if (!r) continue;
+    for (const g of segs(r)) if (g[0].f === floor) s += poly(g, colorOf(p), 3, 1);
+    if (p.indo.f === floor) { const k = UPP[floor] / S; s += `<text x="${p.indo.x}" y="${p.indo.y - 14 * k}" text-anchor="middle" font-size="${11 * k}" font-weight="700" font-family="-apple-system,Segoe UI,Roboto,sans-serif" fill="${colorOf(p)}" stroke="#fff" stroke-width="${3 * k}" paint-order="stroke">${esc(p.nick)} → ${esc(p.indo.n)}</text>` } }
   if (route) for (const g of segs(route)) if (g[0].f === floor) s += poly(g, '#e0157a', 6);
   if (route && route.pts.some(p => p.f !== floor)) for (const t of D.trans) if (t.f === floor) s += pin(t, '#555', 'Escada');
   if (st.ponto && st.ponto.f === floor) s += pin(st.ponto, '#0f8a5f', '★ ' + st.ponto.n, 1, 1);
@@ -363,7 +366,7 @@ const online = {}, holds = {};
 let st = fresh();
 function fresh() { return { players: {}, meets: {}, fase: 'chegada', ponto: null, timer: null, draw: null, pulls: {}, revealed: false, reveal: null, trocas: {}, swaps: [], chat: [], pedidos: [], expelled: {} } }
 // versões: suba VER (e version.txt) a cada atualização; suba MIN_VER quando o formato do jogo mudar
-const VER = 10, MIN_VER = 6;
+const VER = 11, MIN_VER = 6;
 const GAME_EV = new Set(['fase', 'ponto', 'timer', 'sorteio', 'puxar', 'soltar', 'trocar', 'revelado', 'chegou', 'status', 'indo', 'reset']);
 function newVersion() { if (sessionStorage.getItem('dp:reloaded') == VER) return; sessionStorage.setItem('dp:reloaded', VER); toast('Nova versão do app, atualizando…'); setTimeout(() => location.reload(), 1200) }
 setInterval(() => fetch('version.txt?' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => { if (+t > VER) newVersion() }).catch(() => {}), 60000);
@@ -402,8 +405,11 @@ function reduce() {
     switch (t) {
       case 'perfil': Object.assign(P(who), { nick: String(d.nick || '').slice(0, 20), cor: okColor(d.cor), foto: okPhoto(d.foto), ecdh: d.ecdh }); break;
       case 'bot': Object.assign(P(d.id), { nick: String(d.nick || 'Bot').slice(0, 20), cor: okColor(d.cor), bot: true, ecdh: d.ecdh, foto: '' }); break;
-      case 'pos': { const p = P(who); if (typeof d.x !== 'number') break; p.pos = { f: d.f | 0, x: d.x, y: d.y, loja: String(d.loja || '').slice(0, 60), t: ts }; p.trilha.push(p.pos); if (p.trilha.length > 120) p.trilha.shift(); break }
-      case 'indo': P(who).indo = d && typeof d.x === 'number' ? { f: d.f | 0, x: d.x, y: d.y, n: String(d.n || '').slice(0, 60) } : null; break;
+      case 'pos': { const p = P(who); if (typeof d.x !== 'number') break; p.pos = { f: d.f | 0, x: d.x, y: d.y, loja: String(d.loja || '').slice(0, 60), t: ts }; p.trilha.push(p.pos); if (p.trilha.length > 120) p.trilha.shift();
+        // chegou onde estava indo (mesma loja ou bem perto): a linha "indo para" some
+        if (p.indo && (p.indo.n === p.pos.loja || (p.indo.f === p.pos.f && Math.hypot(p.indo.x - p.pos.x, p.indo.y - p.pos.y) < 300))) p.indo = null;
+        break }
+      case 'indo': P(who).indo = d && typeof d.x === 'number' ? { f: d.f | 0, x: d.x, y: d.y, n: String(d.n || '').slice(0, 60) } : null; P(who).indoT = ts; break;
       case 'status': P(who).status = d.s === 'pronto' ? 'pronto' : 'comprando'; break;
       case 'chegou': P(who).chegou = ts; break;
       case 'pedir': s.pedidos.push({ de: who, alvo: d.alvo, ts }); break;
@@ -627,15 +633,20 @@ function renderChat() {
   const box = $('#clist'), msgs = (st.chat || []).slice(-200), onTab = !$('#chatWin').hidden;
   if (msgs.length !== chatN) {
     const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 60; chatN = msgs.length;
-    box.innerHTML = msgs.length ? msgs.map(c => { const p = st.players[c.who] || {}, mine = c.who === actor;
-      return `<li class="${mine ? 'me' : ''}${!mine && mentionsMe(c.m) ? ' men' : ''}">${mine ? '' : avatar(p)}<div><small>${mine ? '' : esc(p.nick || '?') + ' · '}${new Date(c.ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</small><p>${esc(c.m).replace(/(^|\s)(@[\wÀ-ú]+)/g, '$1<b class="at">$2</b>')}</p></div></li>` }).join('') : '<li class="note">Nenhuma mensagem ainda. Use @nome ou @all pra chamar alguém.</li>';
+    // estilo WhatsApp: separador de dia, balões com rabinho, nome colorido só no 1º de uma sequência, hora dentro do balão
+    let prev = null, day = '';
+    box.innerHTML = msgs.length ? msgs.map(c => {
+      const p = st.players[c.who] || {}, mine = c.who === actor, dt = new Date(c.ts), dk = dt.toDateString(), first = !prev || prev.who !== c.who || c.ts - prev.ts > 5 * 60000 || dk !== day;
+      let h = ''; if (dk !== day) { day = dk; h += `<li class="day"><span>${dk === new Date().toDateString() ? 'Hoje' : dt.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' })}</span></li>` }
+      prev = c;
+      return h + `<li class="${mine ? 'me' : 'them'}${first ? ' first' : ''}${!mine && mentionsMe(c.m) ? ' men' : ''}">${!mine ? (first ? avatar(p) : '<span class="avs"></span>') : ''}<div class="bub">${!mine && first ? `<b class="who" style="color:${colorOf(p)}">${esc(p.nick || '?')}</b>` : ''}<span class="tx">${esc(c.m).replace(/(^|\s)(@[\wÀ-ú]+)/g, '$1<b class="at">$2</b>')}</span><span class="tm">${dt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}${mine ? ' <i class="ck">✓✓</i>' : ''}</span></div></li>` }).join('') : '<li class="day"><span>Nenhuma mensagem ainda · use @nome ou @all pra chamar alguém</span></li>';
     if (atEnd || onTab) box.scrollTop = box.scrollHeight;
   }
   const last = msgs.length ? msgs[msgs.length - 1].ts : 0;
   if (onTab && last > chatSeen) { chatSeen = last; localStorage.setItem('dp:chatSeen', last) }
   const news = msgs.filter(c => c.ts > chatSeen && c.who !== actor), pinged = news.some(c => mentionsMe(c.m));
   const b = $('#chatBtn'); b.innerHTML = '💬' + (news.length ? `<b class="badge">${news.length > 99 ? '99+' : news.length}</b>` : ''); b.classList.toggle('ping', pinged);
-  if (pinged && news.at(-1).ts > lastPing) { lastPing = news.at(-1).ts; navigator.vibrate?.([60, 40, 60]); toast(`${st.players[news.at(-1).who]?.nick || 'Alguém'} te chamou no chat`) }
+  if (pinged && !onTab && news.at(-1).ts > lastPing) { lastPing = news.at(-1).ts; navigator.vibrate?.([60, 40, 60]); toast(`${st.players[news.at(-1).who]?.nick || 'Alguém'} te chamou no chat`) }
 }
 let lastPing = Date.now();
 const normNick = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, '');
